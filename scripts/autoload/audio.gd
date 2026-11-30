@@ -1,5 +1,5 @@
 # 효과음 + BGM. 버스 볼륨은 Save 설정을 따른다.
-# 웹 BGM: Godot Stream/Sample 이 싱글스레드에서 묵음이라 HTML5 Audio(bgm/*.wav)로 재생.
+# 웹 BGM: Godot Stream/Sample 이 싱글스레드에서 묵음이라 HTML5 Audio(bgm/*.mp3, web/bgm 에서 복사)로 재생.
 # 웹 SFX: Godot Sample. 콘솔 [Audio] 로그로 추적.
 extends Node
 
@@ -217,7 +217,7 @@ func _html_bgm_preload() -> void:
 				});
 				var a = m[id];
 				if (!a) {
-					a = new Audio('bgm/' + id + '.wav');
+					a = new Audio('bgm/' + id + '.mp3');
 					a.preload = 'auto';
 					a.loop = false;
 					m[id] = a;
@@ -271,7 +271,7 @@ func _html_bgm_preload() -> void:
 			};
 			['lobby','shop','stage_easy','stage_hard','stage_hard_2','clear','defeated'].forEach(function (id) {
 				if (window.__cdBgm[id]) return;
-				var a = new Audio('bgm/' + id + '.wav');
+				var a = new Audio('bgm/' + id + '.mp3');
 				a.preload = 'auto';
 				a.loop = false;
 				var loopable = id !== 'clear' && id !== 'defeated';
@@ -412,9 +412,9 @@ func _load_streams() -> void:
 
 
 func _load_bgm_native(id: String, loop: bool) -> void:
-	var path := BGM_DIR + id + ".wav"
+	var path := BGM_DIR + id + ".ogg"
 	if not ResourceLoader.exists(path):
-		path = BGM_DIR + "office.wav"
+		path = BGM_DIR + "office.ogg"
 		if not ResourceLoader.exists(path):
 			return
 	var stream: AudioStream = load(path)
@@ -423,6 +423,9 @@ func _load_bgm_native(id: String, loop: bool) -> void:
 	if stream is AudioStreamWAV:
 		stream = stream.duplicate()
 		(stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD if loop else AudioStreamWAV.LOOP_DISABLED
+	elif stream is AudioStreamOggVorbis:
+		stream = stream.duplicate()
+		(stream as AudioStreamOggVorbis).loop = loop
 	_streams[id] = stream
 
 

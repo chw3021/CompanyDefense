@@ -64,12 +64,9 @@ jobs:
           ~/godot/godot --headless --path . --export-release "Web" build/web/index.html
           test -f build/web/index.html
           # Godot 웹 오디오(Stream/Sample) 묵음 우회: HTML5 Audio 용 BGM 복사
+          # (iOS Safari 호환 위해 mp3. Web 프리셋은 assets/bgm 의 ogg 를 pck 에서 뺀다)
           mkdir -p build/web/bgm
-          cp assets/bgm/lobby.wav assets/bgm/shop.wav \
-             assets/bgm/stage_easy.wav assets/bgm/stage_hard.wav \
-             assets/bgm/stage_hard_2.wav \
-             assets/bgm/clear.wav assets/bgm/defeated.wav \
-             build/web/bgm/
+          cp web/bgm/*.mp3 build/web/bgm/
           ls -la build/web/bgm
 
       - name: 에셋 캐시 무력화
