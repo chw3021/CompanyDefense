@@ -499,9 +499,19 @@ func _draw_enemy(e: Enemy) -> void:
 	# 보스방 보스가 버티는 동안 공격할 수 없는 적은 흐리게
 	if battle.boss_blocking and not e.anchored:
 		mod = Color(mod.darkened(0.3), 0.45)
+	# 투명해진 빔프로젝터는 아른거리는 잔상만
+	if e.is_cloaked():
+		mod = Color(mod, 0.22 + 0.08 * sin(Time.get_ticks_msec() / 90.0))
 	# 전화기는 벨이 울리기 직전에 부르르 떤다
 	if e.type.has("ring") and e.ability_timer < 0.8 and e.stun_left <= 0:
 		p.x += sin(Time.get_ticks_msec() / 18.0) * s * 0.05
+	# 커피로 빨라졌거나 의자가 돌진 중이면 뒤로 바람 줄
+	if e.haste_left > 0 or e.dash_left > 0:
+		var col := Color(0.6, 0.38, 0.2, 0.55) if e.dash_left <= 0 else Color(1, 1, 1, 0.75)
+		for i in 3:
+			var y := p.y - s * 0.25 + i * s * 0.22
+			var streak := s * (0.35 + 0.15 * sin(Time.get_ticks_msec() / 70.0 + i))
+			ci.draw_line(Vector2(p.x - s * 0.55, y), Vector2(p.x - s * 0.55 - streak, y), col, 3, true)
 	var h := s * _enemy_tex.get_height() / _enemy_tex.get_width()
 	# 맞으면 납작하게 눌렸다가 돌아온다
 	var squash := e.hit_flash / 0.12
@@ -668,6 +678,104 @@ func _draw_enemy_body(type_id: String, r: Rect2, mod: Color, e: Enemy = null) ->
 			ci.draw_rect(Rect2(cx - w * 0.08, foot - hh * 0.55, w * 0.16, hh * 0.28), Color(0.85, 0.85, 0.9) * mod)
 			if e != null and e.ability_flash > 0:
 				_disc(r.get_center(), w * 0.55, Color(1, 0.4, 0.35, 0.3 * e.ability_flash / 0.6))
+		"coffee":
+			# 갈색 본체 + 검은 머리 + 컵 + 김
+			var body := Rect2(cx - w * 0.36, foot - hh * 0.8, w * 0.72, hh * 0.8)
+			_rounded(body.grow(2), INK * mod, 8)
+			_rounded(body, Color("8a5a3a") * mod, 7)
+			_rounded(Rect2(body.position, Vector2(body.size.x, hh * 0.24)), Color("3a2a22") * mod, 7)
+			_rounded(Rect2(cx - w * 0.2, foot - hh * 0.46, w * 0.4, hh * 0.24), Color("2a1d17") * mod, 4)
+			var cup := Rect2(cx - w * 0.11, foot - hh * 0.36, w * 0.22, hh * 0.2)
+			_rounded(cup, Color(1, 1, 1) * mod, 4)
+			_disc(Vector2(body.end.x - w * 0.12, body.position.y + hh * 0.12), w * 0.05, Color(1, 0.35, 0.3) * mod)
+			for i in 2:
+				var t := fmod(now / 700.0 + i * 0.5, 1.0)
+				_disc(Vector2(cx + sin(t * TAU + i) * w * 0.06, cup.position.y - hh * (0.1 + t * 0.35)), w * (0.06 + t * 0.05), Color(1, 1, 1, 0.6 * (1.0 - t)) * mod)
+			if e != null and e.ability_flash > 0:
+				_disc(r.get_center(), w * 0.7, Color(0.6, 0.38, 0.2, 0.25 * e.ability_flash / 0.6))
+		"shredder":
+			# 회색 통 + 위 칼날 틈 + 아래로 삐져나온 종이 조각
+			var body := Rect2(cx - w * 0.38, foot - hh * 0.72, w * 0.76, hh * 0.72)
+			_rounded(body.grow(2), INK * mod, 7)
+			_rounded(body, Color("9aa0ab") * mod, 6)
+			var lid := Rect2(cx - w * 0.42, foot - hh * 0.86, w * 0.84, hh * 0.18)
+			_rounded(lid.grow(2), INK * mod, 6)
+			_rounded(lid, Color("5d6370") * mod, 5)
+			ci.draw_rect(Rect2(cx - w * 0.28, lid.position.y + lid.size.y * 0.4, w * 0.56, hh * 0.04), Color(0.1, 0.1, 0.12) * mod)
+			for i in 4:
+				var x := cx - w * 0.24 + i * w * 0.16
+				var wob := sin(now / 150.0 + i) * hh * 0.03
+				ci.draw_rect(Rect2(x, foot - hh * 0.5 + wob, w * 0.07, hh * 0.3), Color(1, 1, 1, 0.95) * mod)
+			_disc(Vector2(body.end.x - w * 0.12, body.position.y + hh * 0.12), w * 0.045, Color(0.3, 1, 0.5) * mod)
+		"projector":
+			# 하얀 상자 + 큰 렌즈 + 앞으로 퍼지는 빛
+			var body := Rect2(cx - w * 0.42, foot - hh * 0.5, w * 0.84, hh * 0.42)
+			if e == null or not e.is_cloaked():
+				var lens_at := Vector2(body.position.x + w * 0.2, body.get_center().y)
+				ci.draw_colored_polygon(PackedVector2Array([lens_at, lens_at + Vector2(-w * 0.55, -hh * 0.35), lens_at + Vector2(-w * 0.55, hh * 0.35)]),
+						Color(1, 1, 0.75, 0.25) * mod)
+			_rounded(body.grow(2), INK * mod, 8)
+			_rounded(body, Color(0.95, 0.96, 1) * mod, 7)
+			_disc(Vector2(body.position.x + w * 0.24, body.get_center().y), w * 0.16, INK * mod)
+			_disc(Vector2(body.position.x + w * 0.24, body.get_center().y), w * 0.12, Color(0.35, 0.6, 1) * mod)
+			_disc(Vector2(body.position.x + w * 0.2, body.get_center().y - hh * 0.04), w * 0.04, Color(1, 1, 1, 0.9) * mod)
+			for i in 3:
+				ci.draw_rect(Rect2(body.end.x - w * 0.34 + i * w * 0.09, body.position.y + hh * 0.1, w * 0.05, hh * 0.2), Color(0.6, 0.62, 0.7) * mod)
+			ci.draw_rect(Rect2(cx - w * 0.3, body.end.y, w * 0.08, hh * 0.08), INK * mod)
+			ci.draw_rect(Rect2(cx + w * 0.22, body.end.y, w * 0.08, hh * 0.08), INK * mod)
+		"chair":
+			# 등받이 + 방석 + 기둥 + 빙글 도는 바퀴
+			var back := Rect2(cx - w * 0.3, foot - hh * 0.98, w * 0.6, hh * 0.46)
+			_rounded(back.grow(2), INK * mod, 12)
+			_rounded(back, Color("3b4256") * mod, 11)
+			_rounded(Rect2(back.position + Vector2(w * 0.08, hh * 0.06), Vector2(back.size.x - w * 0.16, hh * 0.08)), Color(1, 1, 1, 0.2) * mod, 4)
+			var seat := Rect2(cx - w * 0.38, foot - hh * 0.5, w * 0.76, hh * 0.16)
+			_rounded(seat.grow(2), INK * mod, 8)
+			_rounded(seat, Color("4a5268") * mod, 7)
+			ci.draw_rect(Rect2(cx - w * 0.05, seat.end.y, w * 0.1, hh * 0.18), Color(0.55, 0.58, 0.65) * mod)
+			var spin := now / (40.0 if (e != null and e.dash_left > 0) else 160.0)
+			for i in 3:
+				var a := spin + i * TAU / 3
+				var wheel := Vector2(cx + cos(a) * w * 0.3, foot - hh * 0.08 + sin(a) * hh * 0.04)
+				_disc(wheel, w * 0.08, INK * mod)
+				_disc(wheel, w * 0.05, Color(0.4, 0.42, 0.5) * mod)
+		"plant":
+			# 주황 화분 + 동글한 잎 + 회복할 때 반짝이는 초록 십자
+			var pot := Rect2(cx - w * 0.3, foot - hh * 0.4, w * 0.6, hh * 0.4)
+			_rounded(pot.grow(2), INK * mod, 7)
+			_rounded(pot, Color("e07a45") * mod, 6)
+			_rounded(Rect2(pot.position.x - w * 0.04, pot.position.y, pot.size.x + w * 0.08, hh * 0.1), Color("f09a62") * mod, 4)
+			var sway := sin(now / 400.0) * w * 0.03
+			for leaf in [[Vector2(-0.2, -0.55), 0.17], [Vector2(0.2, -0.6), 0.17], [Vector2(0, -0.78), 0.2], [Vector2(-0.08, -0.45), 0.14], [Vector2(0.12, -0.42), 0.13]]:
+				var at := Vector2(cx + leaf[0].x * w + sway, foot + leaf[0].y * hh)
+				_disc(at, w * leaf[1] + 2, INK * mod)
+			for leaf in [[Vector2(-0.2, -0.55), 0.17], [Vector2(0.2, -0.6), 0.17], [Vector2(0, -0.78), 0.2], [Vector2(-0.08, -0.45), 0.14], [Vector2(0.12, -0.42), 0.13]]:
+				var at := Vector2(cx + leaf[0].x * w + sway, foot + leaf[0].y * hh)
+				_disc(at, w * leaf[1], Color("4fc45a") * mod)
+				_disc(at - Vector2(w * 0.04, w * 0.04), w * leaf[1] * 0.35, Color(1, 1, 1, 0.3) * mod)
+			if e != null and e.hp < e.max_hp:
+				var t := fmod(now / 600.0, 1.0)
+				var plus := Vector2(cx + w * 0.3, foot - hh * (0.7 + t * 0.3))
+				var c := Color(0.4, 1, 0.5, 1.0 - t)
+				ci.draw_rect(Rect2(plus - Vector2(w * 0.08, w * 0.025), Vector2(w * 0.16, w * 0.05)), c)
+				ci.draw_rect(Rect2(plus - Vector2(w * 0.025, w * 0.08), Vector2(w * 0.05, w * 0.16)), c)
+		"safe":
+			# 두꺼운 금고 + 금색 다이얼 + 반짝이는 코인
+			var body := Rect2(cx - w * 0.42, foot - hh * 0.86, w * 0.84, hh * 0.86)
+			_rounded(body.grow(3), INK * mod, 9)
+			_rounded(body, Color("5b6070") * mod, 8)
+			_rounded(body.grow(-w * 0.08), Color("6e7486") * mod, 6)
+			var dial := Vector2(cx, body.get_center().y)
+			_disc(dial, w * 0.2, INK * mod)
+			_disc(dial, w * 0.17, Color("ffd23f") * mod)
+			var a := now / 500.0
+			ci.draw_line(dial, dial + Vector2(cos(a), sin(a)) * w * 0.14, INK * mod, 3, true)
+			ci.draw_rect(Rect2(body.end.x - w * 0.16, dial.y - hh * 0.12, w * 0.06, hh * 0.24), Color("ffd23f") * mod)
+			var tw := 0.5 + 0.5 * sin(now / 200.0)
+			_star(Vector2(body.position.x + w * 0.12, body.position.y + hh * 0.08), w * 0.1 * tw, Color(1, 0.95, 0.6, tw) * mod)
+
+
+const INK := Color("141a3d")  # 적 그림 외곽선 (UI.OUTLINE 과 같은 색)
 
 
 func _draw_projectile(p: Dictionary) -> void:
@@ -800,10 +908,16 @@ func _on_enemy_died(e: Enemy) -> void:
 	if e.is_boss():
 		_shake_screen(1.0)
 		_burst("spark", e.pos, 24, c * 4.5, 0.7, c * 0.14, UI.GOLD)
+	elif e.type.get("bonus", false):
+		# 금고가 열리며 코인이 쏟아진다
+		_burst("coin", e.pos, 14, c * 3.5, 0.9, c * 0.16, UI.GOLD)
+		_burst("spark", e.pos, 16, c * 3.5, 0.6, c * 0.12, UI.GOLD)
 
 
 func _on_enemy_escaped(e: Enemy) -> void:
 	_dmg.erase(e)
+	if e.type.get("bonus", false):
+		return  # 금고는 놓쳐도 목숨이 줄지 않으니 경고 연출 없이
 	_shake_screen(1.0 if e.is_boss() else 0.55)
 	_red_flash = 1.0
 	_add_fx("ring", e.pos, 0.5, battle.cell * 1.2, UI.DANGER)
@@ -811,8 +925,14 @@ func _on_enemy_escaped(e: Enemy) -> void:
 
 func _on_enemy_ability(e: Enemy) -> void:
 	var c := battle.cell
-	var radius: float = e.type.radius * c
-	if e.type.has("heal"):
+	var radius: float = e.type.get("radius", 0.0) * c
+	if e.type.has("haste"):
+		_add_fx("ring", e.pos, 0.6, radius, Color(0.75, 0.5, 0.3))
+		_add_fx("text", e.pos + Vector2(0, -e.size * 0.8), 0.8, 22, Color("ffcf9a"), Vector2(0, -c * 0.5), 0, 0, "카페인!")
+	elif e.type.has("cloak"):
+		_burst("spark", e.pos, 6, c * 1.6, 0.4, c * 0.08, Color(1, 1, 0.8))
+		_add_fx("text", e.pos + Vector2(0, -e.size * 0.8), 0.7, 20, UI.MUTED, Vector2(0, -c * 0.4), 0, 0, "화면 꺼짐")
+	elif e.type.has("heal"):
 		_add_fx("ring", e.pos, 0.6, radius, UI.SUCCESS)
 		for other: Enemy in battle.enemies:
 			if other.pos.distance_to(e.pos) <= radius:

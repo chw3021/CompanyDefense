@@ -481,6 +481,11 @@ func on_enemy_ability(e: Enemy) -> void:
 func on_enemy_leaked(e: Enemy) -> void:
 	enemies.erase(e)
 	enemy_escaped.emit(e)
+	# 금고 같은 보너스 적은 놓쳐도 목숨이 줄지 않는다 (보상만 날아간다)
+	if e.type.get("bonus", false):
+		floating.emit("금고 놓침", path[path.size() - 1], UI.MUTED)
+		hud_changed.emit()
+		return
 	life = 0 if e.is_boss() else life - 1
 	floating.emit("보스 탈출!" if e.is_boss() else "-1", path[path.size() - 1], UI.DANGER)
 	hud_changed.emit()
@@ -1087,4 +1092,4 @@ func _update_blocking() -> void:
 
 
 func can_target(e: Enemy) -> bool:
-	return not e.dead and (e.anchored or not boss_blocking)
+	return not e.dead and not e.is_cloaked() and (e.anchored or not boss_blocking)

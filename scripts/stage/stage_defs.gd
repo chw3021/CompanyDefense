@@ -52,6 +52,24 @@ const ENEMIES := {
 	# jam: 근처 직원 공격 속도를 잠시 낮춘다
 	"stapler": {"name": "스테이플러", "hp_mult": 1.1, "speed": 2.1, "pdef": 20, "mdef": 10, "scale": 1.0, "tint": Color(0.75, 0.35, 0.35), "reward": 11, "boss": false,
 			"interval": 4.0, "radius": 1.4, "jam": 2.0, "desc": "근처 직원의 손맛을 방해해 공격 속도를 잠시 떨어뜨립니다"},
+	# haste: interval 초마다 radius 칸 안의 적을 haste_time 초 동안 haste 만큼 빠르게
+	"coffee": {"name": "커피머신", "hp_mult": 1.2, "speed": 1.7, "pdef": 10, "mdef": 15, "scale": 1.1, "tint": Color(0.55, 0.35, 0.2), "reward": 12, "boss": false,
+			"interval": 4.0, "radius": 1.6, "haste": 0.6, "haste_time": 2.0, "desc": "커피를 뿌려 주변 적을 잠시 빠르게 만듭니다. 먼저 노리세요!"},
+	# dodge: 맞을 때 이 확률로 피해를 통째로 피한다
+	"shredder": {"name": "문서 세단기", "hp_mult": 1.0, "speed": 2.0, "pdef": 15, "mdef": 15, "scale": 1.0, "tint": Color(0.6, 0.62, 0.68), "reward": 11, "boss": false,
+			"dodge": 0.3, "desc": "공격을 30% 확률로 피합니다. 여러 번 때리는 직원이 유리합니다"},
+	# cloak: interval 초마다 cloak 초 동안 투명해져 공격받지 않는다
+	"projector": {"name": "빔프로젝터", "hp_mult": 1.1, "speed": 2.2, "pdef": 10, "mdef": 10, "scale": 1.05, "tint": Color(0.95, 0.95, 1), "reward": 12, "boss": false,
+			"interval": 5.0, "cloak": 1.8, "desc": "주기적으로 화면을 끄고 투명해져 잠시 공격받지 않습니다"},
+	# dash: interval 초마다 dash 초 동안 dash_speed 배로 굴러간다
+	"chair": {"name": "사무용 의자", "hp_mult": 0.9, "speed": 1.6, "pdef": 20, "mdef": 5, "scale": 1.0, "tint": Color(0.25, 0.27, 0.35), "reward": 10, "boss": false,
+			"interval": 3.5, "dash": 0.6, "dash_speed": 4.0, "desc": "평소엔 느리지만 갑자기 바퀴를 굴려 확 돌진합니다"},
+	# regen: 초당 최대 체력 x regen 만큼 스스로 회복
+	"plant": {"name": "사무실 화분", "hp_mult": 1.5, "speed": 1.5, "pdef": 5, "mdef": 25, "scale": 1.05, "tint": Color(0.45, 0.8, 0.4), "reward": 13, "boss": false,
+			"regen": 0.04, "desc": "물을 머금고 체력이 계속 차오릅니다. 화력을 모아 한 번에!"},
+	# bonus: 큰 보상을 주는 단단한 적. 놓쳐도 목숨은 줄지 않는다
+	"safe": {"name": "회사 금고", "hp_mult": 4.0, "speed": 1.1, "pdef": 45, "mdef": 45, "scale": 1.2, "tint": Color(0.4, 0.42, 0.48), "reward": 80, "boss": false,
+			"bonus": true, "desc": "단단하지만 부수면 코인을 왕창 줍니다. 놓쳐도 목숨은 줄지 않아요"},
 }
 
 const STAGES := {
@@ -79,7 +97,7 @@ const STAGES := {
 			[0.9, [["printer", 40, 10]]],
 			[0.8, [["printer", 50, 8], ["fax", 50, 6]]],
 			[0.8, [["printer", 65, 7], ["parcel", 65, 3], ["copier", 65, 3]]],
-			[0.7, [["fax", 80, 8], ["server", 80, 6], ["copier", 80, 3]]],
+			[0.7, [["fax", 80, 8], ["server", 80, 6], ["copier", 80, 3], ["safe", 80, 1]]],
 			[1.5, [["printer", 90, 6], ["boss", 90, 1]]],
 		],
 	},
@@ -105,10 +123,10 @@ const STAGES := {
 			[1.0, [["printer", 45, 10]]],
 			[0.7, [["fax", 55, 12]]],
 			[0.9, [["printer", 65, 8], ["copier", 65, 4]]],
-			[0.8, [["server", 70, 8], ["laptop", 70, 2]]],
+			[0.8, [["server", 70, 6], ["chair", 70, 3], ["laptop", 70, 2]]],
 			[0.7, [["fax", 85, 10], ["copier", 85, 5]]],
-			[0.8, [["server", 95, 6], ["water", 95, 2], ["copier", 95, 6]]],
-			[0.6, [["printer", 110, 9], ["parcel", 110, 3], ["fax", 110, 8]]],
+			[0.8, [["server", 95, 4], ["plant", 95, 2], ["water", 95, 2], ["copier", 95, 6]]],
+			[0.6, [["printer", 110, 9], ["parcel", 110, 3], ["fax", 110, 8], ["safe", 110, 1]]],
 			[1.0, [["copier", 125, 6], ["server", 125, 6], ["boss_armor", 125, 1]]],
 		],
 	},
@@ -133,13 +151,13 @@ const STAGES := {
 		"waves": [
 			[1.0, [["printer", 55, 10]]],
 			[0.7, [["fax", 65, 10], ["vacuum", 65, 4]]],
-			[0.8, [["printer", 80, 10], ["copier", 80, 2], ["server", 80, 2]]],
+			[0.8, [["printer", 80, 7], ["shredder", 80, 3], ["copier", 80, 2], ["server", 80, 2]]],
 			[0.8, [["printer", 90, 8], ["copier", 90, 3], ["server", 90, 3]]],
 			[0.8, [["fax", 105, 10], ["boss_ward", 105, 1]]],
-			[0.8, [["server", 120, 6], ["phone", 120, 2], ["copier", 120, 4]]],
-			[0.45, [["fax", 135, 14], ["vacuum", 135, 6]]],
-			[0.9, [["copier", 150, 10]]],
-			[0.6, [["printer", 170, 6], ["laptop", 170, 4], ["server", 170, 6], ["water", 170, 2], ["fax", 170, 8]]],
+			[0.8, [["server", 120, 4], ["coffee", 120, 2], ["phone", 120, 2], ["copier", 120, 4]]],
+			[0.45, [["fax", 135, 12], ["vacuum", 135, 4], ["chair", 135, 4]]],
+			[0.9, [["copier", 150, 7], ["projector", 150, 3]]],
+			[0.6, [["printer", 170, 6], ["laptop", 170, 2], ["plant", 170, 2], ["server", 170, 6], ["water", 170, 2], ["fax", 170, 8], ["safe", 170, 1]]],
 			[1.2, [["copier", 190, 6], ["server", 190, 6], ["boss_hr", 200, 1]]],
 		],
 	},
@@ -248,18 +266,29 @@ static func endless_wave(index: int) -> Array:
 		# 중간 보스는 로테이션의 다음 후보를 미리 맛보기로
 		var mid: String = ENDLESS_BOSSES[(w / 5) % ENDLESS_BOSSES.size()]
 		return [interval, [["copier", hp, count / 4], [guard, hp, maxi(1, count / 4)], [mid, hp * 0.5, 1]]]
+	# 신종(의자, 세단기, 화분, 커피머신, 빔프로젝터)은 8라운드부터, 금고는 12라운드부터 섞는다
+	var fresh := w > 7
 	match w % 4:
-		1:  # 프린터 물량 (+ 택배 상자)
+		1:  # 프린터 물량 (+ 택배 상자, 금고)
 			if special:
-				return [interval, [["printer", hp, count / 2], ["parcel", hp, count / 3]]]
+				var g1 := [["printer", hp, count / 2], ["parcel", hp, count / 3]]
+				if w > 11:
+					g1.append(["safe", hp, 1])
+				return [interval, g1]
 			return [interval, [["printer", hp, count]]]
-		2:  # 빠른 떼 (+ 로봇청소기)
+		2:  # 빠른 떼 (+ 로봇청소기, 돌진 의자)
+			if fresh:
+				return [interval * 0.6, [["fax", hp, count * 2 / 3], ["vacuum", hp, count / 4], ["chair", hp, count / 4]]]
 			if special:
 				return [interval * 0.6, [["fax", hp, count], ["vacuum", hp, count / 3]]]
 			return [interval * 0.6, [["fax", hp, roundi(count * 1.4)]]]
-		3:  # 단단한 기계 (물리/마법 방어, 보호막)
+		3:  # 단단한 기계 (물리/마법 방어, 보호막, 회피, 회복)
+			if fresh:
+				return [interval, [["laptop", hp, count / 4], ["shredder", hp, count / 4], ["plant", hp, maxi(1, count / 4)], ["copier", hp, maxi(1, count / 4)]]]
 			var third := "laptop" if special else "printer"
 			return [interval, [[third, hp, count / 3], ["copier", hp, maxi(1, count / 3)], ["server", hp, maxi(1, count / 3)]]]
+	if fresh:  # 지원형 혼합 부대 (커피 가속, 투명)
+		return [interval * 0.8, [["printer", hp, count / 4], ["coffee", hp, count / 6], ["projector", hp, count / 5], ["stapler", hp, count / 6], ["phone", hp, count / 6]]]
 	if special:  # 지원형이 섞인 혼합 부대
 		return [interval * 0.8, [["printer", hp, count / 4], ["phone", hp, count / 6], ["stapler", hp, count / 6], ["laptop", hp, count / 4]]]
 	return [interval * 0.8, [["printer", hp, count / 4], ["fax", hp, count / 4], ["copier", hp, count / 4], ["server", hp, count / 4]]]
