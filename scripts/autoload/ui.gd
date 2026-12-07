@@ -1,21 +1,24 @@
 # 공통 UI: 색상 팔레트, 테마, 자주 쓰는 위젯 생성 헬퍼, 토스트, 모달 창, 화면 전환.
 extends Node
 
-const BG := Color("12161d")
-const PANEL := Color("1c222c")
-const CARD := Color("29313e")
-const CARD_HI := Color("364052")
-const LINE := Color("3f4a5c")
-const TEXT := Color("f2f4f8")
-const MUTED := Color("9aa4b2")
-const GOLD := Color("ffc940")
-const PRIMARY := Color("4c8dff")
-const SUCCESS := Color("2fbf71")
-const DANGER := Color("e5534b")
-const WARN := Color("f0883e")
-const PURPLE := Color("9b6cff")
+const BG := Color("1d2a5c")
+const PANEL := Color("2c3f86")
+const CARD := Color("3a55b0")
+const CARD_HI := Color("4f6fd6")
+const LINE := Color("6584e6")
+const TEXT := Color("ffffff")
+const MUTED := Color("c6d3ff")
+const GOLD := Color("ffd23f")
+const PRIMARY := Color("33a6ff")
+const SUCCESS := Color("3ccf5a")
+const DANGER := Color("ff5a5a")
+const WARN := Color("ff9f1c")
+const PURPLE := Color("a66bff")
+## 버튼·카드·글자를 감싸는 진한 외곽선 (아기자기한 카툰 느낌)
+const OUTLINE := Color("141a3d")
+const OUTLINE_W := 3
 
-const RADIUS := 18
+const RADIUS := 22
 
 var theme: Theme
 var _toast_layer: CanvasLayer
@@ -50,13 +53,24 @@ static func box(color: Color, radius := RADIUS, margin := 16, shadow := false) -
 	return sb
 
 
-## 아래쪽이 조금 두꺼운 입체 버튼 모양
+## 진한 외곽선 + 아래가 두툼한 카드 (불투명한 색에만 외곽선을 두른다)
+static func card_box(color: Color, radius := RADIUS, margin := 16, shadow := false) -> StyleBoxFlat:
+	var sb := box(color, radius, margin, shadow)
+	if color.a >= 0.99:
+		sb.border_color = OUTLINE
+		sb.set_border_width_all(OUTLINE_W)
+		sb.border_width_bottom = OUTLINE_W + 3
+	return sb
+
+
+## 외곽선 + 아래쪽이 두꺼운 말랑한 입체 버튼
 ## margin 을 줄이면 좁은 HUD/툴 버튼에서 글자가 덜 잘린다
 static func button_box(color: Color, pressed := false, margin := 14) -> StyleBoxFlat:
-	var sb := box(color, 16, margin)
-	sb.border_color = color.darkened(0.35)
-	sb.border_width_bottom = 2 if pressed else 6
-	sb.content_margin_top = margin + (4 if pressed else 0)
+	var sb := box(color, 20, margin)
+	sb.border_color = OUTLINE
+	sb.set_border_width_all(OUTLINE_W)
+	sb.border_width_bottom = OUTLINE_W + (2 if pressed else 7)
+	sb.content_margin_top = margin + (5 if pressed else 0)
 	sb.content_margin_bottom = margin
 	return sb
 
@@ -74,11 +88,16 @@ func _build_theme() -> Theme:
 
 	t.set_color("font_color", "Label", TEXT)
 	t.set_color("font_shadow_color", "Label", Color(0, 0, 0, 0))
+	# 모든 글자에 진한 외곽선 (카툰풍)
+	t.set_color("font_outline_color", "Label", OUTLINE)
+	t.set_constant("outline_size", "Label", 6)
+	t.set_color("font_outline_color", "Button", OUTLINE)
+	t.set_constant("outline_size", "Button", 7)
 
 	for state in ["normal", "hover", "focus"]:
 		t.set_stylebox(state, "Button", button_box(PRIMARY))
 	t.set_stylebox("pressed", "Button", button_box(PRIMARY.darkened(0.15), true))
-	t.set_stylebox("disabled", "Button", button_box(Color("4a505c")))
+	t.set_stylebox("disabled", "Button", button_box(Color("7b86a8")))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(c, "Button", TEXT)
@@ -86,18 +105,18 @@ func _build_theme() -> Theme:
 	t.set_constant("h_separation", "Button", 12)
 	t.set_constant("icon_max_width", "Button", 56)
 
-	t.set_stylebox("panel", "PanelContainer", box(CARD))
-	t.set_stylebox("panel", "Panel", box(CARD))
+	t.set_stylebox("panel", "PanelContainer", card_box(CARD))
+	t.set_stylebox("panel", "Panel", card_box(CARD))
 
-	var line_edit := box(Color("0f1319"), 14, 18)
-	line_edit.border_color = LINE
-	line_edit.set_border_width_all(2)
+	var line_edit := box(Color("ffffff"), 14, 18)
+	line_edit.border_color = OUTLINE
+	line_edit.set_border_width_all(OUTLINE_W)
 	t.set_stylebox("normal", "LineEdit", line_edit)
 	var line_focus := line_edit.duplicate() as StyleBoxFlat
 	line_focus.border_color = PRIMARY
 	t.set_stylebox("focus", "LineEdit", line_focus)
-	t.set_color("font_color", "LineEdit", TEXT)
-	t.set_color("font_placeholder_color", "LineEdit", MUTED)
+	t.set_color("font_color", "LineEdit", OUTLINE)
+	t.set_color("font_placeholder_color", "LineEdit", Color("8a93b5"))
 	t.set_font_size("font_size", "LineEdit", 34)
 
 	var scroll_grabber := box(Color(1, 1, 1, 0.25), 6, 0)
@@ -155,8 +174,8 @@ func recolor(b: Button, color: Color) -> void:
 	for state in ["normal", "hover"]:
 		b.add_theme_stylebox_override(state, button_box(color))
 	b.add_theme_stylebox_override("pressed", button_box(color.darkened(0.15), true))
-	b.add_theme_stylebox_override("disabled", button_box(Color("4a505c")))
-	b.add_theme_color_override("font_disabled_color", Color(TEXT, 0.55))
+	b.add_theme_stylebox_override("disabled", button_box(Color("7b86a8")))
+	b.add_theme_color_override("font_disabled_color", Color(TEXT, 0.7))
 
 
 var _play_icon: ImageTexture
@@ -299,7 +318,7 @@ func coin_row(amount_text: String, size := 28, color := GOLD) -> HBoxContainer:
 
 func panel(color := CARD, radius := RADIUS, margin := 16, shadow := false) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", box(color, radius, margin, shadow))
+	p.add_theme_stylebox_override("panel", card_box(color, radius, margin, shadow))
 	return p
 
 
@@ -331,10 +350,10 @@ func card_button(color := CARD, on_pressed: Callable = Callable()) -> Array:
 	var b := button("", color, on_pressed)
 	b.mouse_filter = Control.MOUSE_FILTER_PASS
 	for state in ["normal", "hover"]:
-		b.add_theme_stylebox_override(state, box(color, RADIUS, 14))
-	var pressed := box(color.darkened(0.15), RADIUS, 14)
+		b.add_theme_stylebox_override(state, card_box(color, RADIUS, 14))
+	var pressed := card_box(color.darkened(0.15), RADIUS, 14)
 	b.add_theme_stylebox_override("pressed", pressed)
-	b.add_theme_stylebox_override("disabled", box(color.darkened(0.3), RADIUS, 14))
+	b.add_theme_stylebox_override("disabled", card_box(color.darkened(0.3), RADIUS, 14))
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -465,7 +484,9 @@ func pill(icon_path: String, text: String, color := TEXT, expand := true) -> Pan
 
 
 func _pill_box() -> StyleBoxFlat:
-	var sb := box(Color(0, 0, 0, 0.35), 40, 6)
+	var sb := box(Color(OUTLINE, 0.55), 40, 6)
+	sb.border_color = OUTLINE
+	sb.set_border_width_all(OUTLINE_W)
 	sb.content_margin_left = 10
 	sb.content_margin_right = 12
 	return sb
@@ -502,9 +523,10 @@ func _click_feedback(b: Control) -> void:
 	Audio.ensure_web_unlocked()
 	Audio.click()
 	b.pivot_offset = b.size / 2
+	# 눌렸다가 통 튀어나오는 젤리 반응
 	var tw := b.create_tween()
-	tw.tween_property(b, "scale", Vector2(0.95, 0.95), 0.05)
-	tw.tween_property(b, "scale", Vector2.ONE, 0.08)
+	tw.tween_property(b, "scale", Vector2(1.06, 0.9), 0.06)
+	tw.tween_property(b, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 
 # ------------------------------------------------------------------ 토스트 / 모달

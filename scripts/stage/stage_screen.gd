@@ -19,14 +19,14 @@ var _hire_team_button: Button
 var _relic_button: Button
 var _merge_button: Button  # 자동 승진
 var _recipe_button: Button  # 신화표 (합성 가능 시 강조)
-var _target_button: Button
-var _slot_button: Button
 var _sell_armed: Tower  # 퇴사 버튼을 한 번 눌러 확인을 기다리는 직원
 var _sell_token := 0
 var _map_area: Control
 var _float_layer: Control
 var _info_slot: Control
 var _hint: VBoxContainer
+var _hint_card: PanelContainer
+var _team_counts := {}  # 팀 -> 인원 표시 Label
 var _card: PanelContainer
 var _upgrades: HBoxContainer
 var _upgrade_labels := {}
@@ -195,49 +195,37 @@ func _build_panel() -> Control:
 	_info_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_info_slot.clip_contents = true
 	col.add_child(_info_slot)
-	_hint = UI.vbox(8)
+	# 직원을 고르지 않았을 때의 카드: 팀별 인원, 안내 한 줄, 도구 버튼 (자세한 설명은 '도움' 과 '설정' 창)
+	_hint_card = UI.panel(UI.CARD, 20, 12)
+	_hint_card.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hint = UI.vbox(10)
 	_hint.alignment = BoxContainer.ALIGNMENT_CENTER
-	_hint.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hint.add_child(UI.label("직원을 누르면 정보를 볼 수 있어요\n같은 직원끼리 끌어다 놓으면 승진!\n영웅(4성)+ 는 끌어 자리 이동/교체 (쿨 2웨이브)", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	# 자동 승진은 한 줄 전체 폭 - 옆 버튼과 나눠 쓰면 글자가 잘린다
+	_hint_card.add_child(_hint)
+	var counts := UI.hbox(8)
+	for team in GameData.TEAMS:
+		var chip := UI.panel(GameData.TEAM_COLORS[team].darkened(0.1), 16, 8)
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var l := UI.label("", 24, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+		chip.add_child(l)
+		_team_counts[team] = l
+		counts.add_child(chip)
+	_hint.add_child(counts)
+	_hint.add_child(UI.label("같은 직원끼리 끌어다 놓으면 승진!  직원을 누르면 정보", 20, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	var tools := UI.hbox(8)
 	_merge_button = UI.button("", UI.SUCCESS, _on_merge_pressed, 22)
-	_merge_button.custom_minimum_size = Vector2(0, 52)
-	_merge_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UI.recolor_compact(_merge_button, UI.SUCCESS, 6)
-	_hint.add_child(_merge_button)
-	var tools := UI.hbox(6)
-	var merge_cfg := UI.button("승진설정", UI.CARD_HI, _open_merge_settings, 18)
-	_recipe_button = UI.button("신화표", Color("7a3fb0"), _on_recipe_pressed, 18)
-	var help := UI.button("도움", UI.CARD_HI, _open_help, 18)
-	for pair in [[merge_cfg, UI.CARD_HI], [_recipe_button, Color("7a3fb0")], [help, UI.CARD_HI]]:
+	_recipe_button = UI.button("신화표", UI.PURPLE, _on_recipe_pressed, 22)
+	var settings := UI.button("설정", UI.CARD_HI, _open_battle_settings, 22)
+	var help := UI.button("도움", UI.CARD_HI, _open_help, 22)
+	for pair in [[_merge_button, UI.SUCCESS, 1.5], [_recipe_button, UI.PURPLE, 1.0], [settings, UI.CARD_HI, 0.85], [help, UI.CARD_HI, 0.85]]:
 		var b: Button = pair[0]
-		b.custom_minimum_size = Vector2(0, 48)
+		b.custom_minimum_size = Vector2(0, 64)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.size_flags_stretch_ratio = pair[2]
+		b.clip_text = true
 		UI.recolor_compact(b, pair[1], 6)
 		tools.add_child(b)
 	_hint.add_child(tools)
-	# 선호 배치 안내 (웹 폰트에 없는 화살표/중점 기호는 쓰지 않는다)
-	_hint.add_child(UI.label("선호 배치: 슬롯 선택 > 직원 배치 후 저장 > 고용 시 그 자리 우선", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	var pref_row := UI.hbox(6)
-	_slot_button = UI.button("", UI.CARD_HI, func():
-		Save.cycle_desk_pref_slot()
-		_refresh_hud()
-		UI.toast("배치 슬롯 %d 선택. 직원을 앉힌 뒤 '배치저장'을 누르세요." % (Save.desk_pref_slot() + 1), UI.GOLD), 16)
-	var save_pref := UI.button("배치저장", UI.PRIMARY, func(): battle.save_desk_prefs_from_towers(), 16)
-	var clear_pref := UI.button("배치삭제", UI.CARD_HI, func(): battle.clear_desk_prefs(), 16)
-	_target_button = UI.button("", UI.PRIMARY, func():
-		battle.target_mode = Save.cycle_target_mode()
-		_refresh_hud(), 16)
-	var pref_colors := [UI.CARD_HI, UI.PRIMARY, UI.CARD_HI, UI.PRIMARY]
-	var pref_btns := [_slot_button, save_pref, clear_pref, _target_button]
-	for i in pref_btns.size():
-		var b: Button = pref_btns[i]
-		b.custom_minimum_size = Vector2(0, 44)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UI.recolor_compact(b, pref_colors[i], 6)
-		pref_row.add_child(b)
-	_hint.add_child(pref_row)
-	_info_slot.add_child(_hint)
+	_info_slot.add_child(_hint_card)
 	_card = _build_tower_card()
 	_card.visible = false
 	col.add_child(_card)
@@ -248,46 +236,47 @@ func _build_panel() -> Control:
 		_upgrades.add_child(_build_upgrade_card(team))
 	col.add_child(_upgrades)
 
-	# 고용 / 팀필터 / 웨이브 - 자식 위젯 없이 버튼 텍스트만 써서 잘림을 피한다
+	# 팀 필터 | 큰 고용 버튼 | 웨이브 - 고용이 가운데에서 가장 크게 보이도록
 	var actions := UI.hbox(8)
-	_hire_button = UI.button("고용", UI.SUCCESS, battle.hire, 24)
-	_hire_button.icon = load("res://assets/icons/work.png")
-	_hire_button.expand_icon = true
-	_hire_button.add_theme_constant_override("icon_max_width", 36)
-	_hire_button.custom_minimum_size = Vector2(0, 88)
-	_hire_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hire_button.size_flags_stretch_ratio = 1.4
-	UI.recolor_compact(_hire_button, UI.SUCCESS, 8)
-	actions.add_child(_hire_button)
-
-	# 팀 필터: 현재 선택된 팀을 그대로 보여 준다 (전체/인사/개발/영업)
+	# 왼쪽 세로 줄: 팀 필터(전체/인사/개발/영업) + 유물 뽑기(보스를 잡아 유물이 있을 때만)
+	var side := UI.vbox(6)
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	side.size_flags_stretch_ratio = 0.7
 	_hire_team_button = UI.button("전체", UI.CARD_HI, func():
 		Save.cycle_hire_team()
-		_refresh_hud(), 20)
-	_hire_team_button.custom_minimum_size = Vector2(96, 88)
-	_hire_team_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hire_team_button.size_flags_stretch_ratio = 0.7
-	UI.recolor_compact(_hire_team_button, UI.CARD_HI, 8)
-	actions.add_child(_hire_team_button)
-
-	# 유물 뽑기: 보스를 잡아 유물이 있을 때만 보인다
+		_refresh_hud(), 22)
+	_hire_team_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hire_team_button.custom_minimum_size = Vector2(0, 48)
+	UI.recolor_compact(_hire_team_button, UI.CARD_HI, 6)
+	side.add_child(_hire_team_button)
 	_relic_button = UI.button("유물", UI.PURPLE, _open_relic_picker, 18)
 	_relic_button.icon = load("res://assets/icons/relic.svg")
 	_relic_button.expand_icon = true
-	_relic_button.add_theme_constant_override("icon_max_width", 28)
-	_relic_button.custom_minimum_size = Vector2(0, 88)
-	_relic_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_relic_button.size_flags_stretch_ratio = 0.75
-	UI.recolor_compact(_relic_button, UI.PURPLE, 8)
-	actions.add_child(_relic_button)
+	_relic_button.add_theme_constant_override("icon_max_width", 24)
+	_relic_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_relic_button.custom_minimum_size = Vector2(0, 48)
+	UI.recolor_compact(_relic_button, UI.PURPLE, 6)
+	side.add_child(_relic_button)
+	actions.add_child(side)
+
+	_hire_button = UI.button("고용", UI.SUCCESS, battle.hire, 34)
+	_hire_button.icon = load("res://assets/icons/work.png")
+	_hire_button.expand_icon = true
+	_hire_button.add_theme_constant_override("icon_max_width", 48)
+	_hire_button.custom_minimum_size = Vector2(0, 108)
+	_hire_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hire_button.size_flags_stretch_ratio = 1.5
+	UI.recolor_compact(_hire_button, UI.SUCCESS, 8)
+	actions.add_child(_hire_button)
 
 	_wave_button = UI.button("야근 시작", UI.DANGER, _on_wave_pressed, 24)
 	_wave_button.icon = UI.play_icon()
-	_wave_button.custom_minimum_size = Vector2(0, 88)
+	_wave_button.custom_minimum_size = Vector2(0, 108)
 	_wave_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_wave_button.size_flags_stretch_ratio = 1.4
+	_wave_button.size_flags_stretch_ratio = 1.1
 	_wave_button.expand_icon = true
-	_wave_button.add_theme_constant_override("icon_max_width", 28)
+	_wave_button.add_theme_constant_override("icon_max_width", 26)
+	_wave_button.clip_text = true
 	UI.recolor_compact(_wave_button, UI.DANGER, 8)
 	actions.add_child(_wave_button)
 	col.add_child(actions)
@@ -348,36 +337,48 @@ func _on_wave_pressed() -> void:
 
 
 func _on_merge_pressed() -> void:
-	# 설정은 '승진설정' 버튼으로. 자동 승진은 합치기만.
+	# 범위/팀은 '설정' 창에서. 자동 승진은 합치기만.
 	if battle.merge_auto_pairs_count() == 0:
-		UI.toast("합칠 직원이 없습니다. 아래에서 승진설정을 바꿔 보세요.", UI.MUTED)
+		UI.toast("합칠 직원이 없습니다. 설정에서 승진 범위를 바꿔 보세요.", UI.MUTED)
 		return
 	battle.merge_auto()
 	_refresh_hud()
 
 
-func _open_merge_settings() -> void:
-	var v := UI.vbox(14)
-	var grade_btn := UI.button("", UI.PRIMARY)
-	grade_btn.custom_minimum_size.y = 72
-	var grade_refresh := func(): grade_btn.text = "승진 범위: 1~%d성" % Save.merge_auto_grade()
-	grade_btn.pressed.connect(func():
-		Save.cycle_merge_auto_grade()
-		grade_refresh.call()
-		_refresh_hud())
-	grade_refresh.call()
-	v.add_child(grade_btn)
-	var team_btn := UI.button("", UI.PRIMARY)
-	team_btn.custom_minimum_size.y = 72
-	var team_refresh := func(): team_btn.text = "팀 필터: %s" % Save.merge_auto_team_label()
-	team_btn.pressed.connect(func():
-		Save.cycle_merge_auto_team()
-		team_refresh.call()
-		_refresh_hud())
-	team_refresh.call()
-	v.add_child(team_btn)
-	v.add_child(UI.wrap_label("자동 승진 버튼을 누르면 선택한 범위/팀의 짝을 연쇄로 합칩니다.\n(모바일: 도움말에서도 바꿀 수 있습니다)", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
-	UI.modal("자동 승진 설정", v, [["닫기", UI.CARD_HI]], self)
+## 전투 설정: 자동 승진 범위/팀, 공격 우선순위, 선호 배치 (전투 화면 아래 버튼을 줄이려고 한 창에 모았다)
+func _open_battle_settings() -> void:
+	var v := UI.vbox(12)
+	var add_cycle := func(fmt: Callable, on_press: Callable) -> void:
+		var b := UI.button("", UI.PRIMARY, Callable(), 26)
+		b.custom_minimum_size.y = 68
+		b.text = fmt.call()
+		b.pressed.connect(func():
+			on_press.call()
+			b.text = fmt.call()
+			_refresh_hud())
+		v.add_child(b)
+
+	v.add_child(UI.label("자동 승진", 26, UI.GOLD))
+	add_cycle.call(func(): return "승진 범위: 1~%d성" % Save.merge_auto_grade(), Save.cycle_merge_auto_grade)
+	add_cycle.call(func(): return "팀 필터: %s" % Save.merge_auto_team_label(), Save.cycle_merge_auto_team)
+
+	v.add_child(UI.label("공격 우선순위", 26, UI.GOLD))
+	add_cycle.call(func(): return Save.target_mode_label(), func(): battle.target_mode = Save.cycle_target_mode())
+
+	v.add_child(UI.label("선호 배치", 26, UI.GOLD))
+	v.add_child(UI.wrap_label("직원을 앉힌 뒤 저장하면, 다음 고용부터 그 자리에 먼저 앉습니다.", 20, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	add_cycle.call(func():
+		var n := Save.desk_prefs(battle.stage_id).size()
+		return "배치 슬롯 %d (%d자리)" % [Save.desk_pref_slot() + 1, n], Save.cycle_desk_pref_slot)
+	var pref_row := UI.hbox(8)
+	var save_pref := UI.button("지금 배치 저장", UI.SUCCESS, func(): battle.save_desk_prefs_from_towers(), 22)
+	var clear_pref := UI.button("배치 삭제", UI.DANGER, func(): battle.clear_desk_prefs(), 22)
+	for b in [save_pref, clear_pref]:
+		b.custom_minimum_size.y = 60
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pref_row.add_child(b)
+	v.add_child(pref_row)
+	UI.modal("전투 설정", UI.bind_modal_scroll(UI.scroll(v), 560.0, 560.0), [["닫기", UI.CARD_HI]], self)
 
 
 func _build_upgrade_card(team: String) -> Button:
@@ -414,7 +415,7 @@ func _build_tower_card() -> PanelContainer:
 	card.add_child(v)
 	var top := UI.hbox(18)
 	v.add_child(top)
-	var portrait_bg := UI.panel(Color("0f1319"), 16, 6)
+	var portrait_bg := UI.panel(Color("dbe8ff"), 16, 6)
 	portrait_bg.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var portrait := TextureRect.new()
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -668,15 +669,15 @@ func _open_help() -> void:
 	section.call("자리 이동 / 정비")
 	line.call("모든 직원은 빈 책상이나 다른 직원이 앉은 책상으로 끌어 자리를 옮기거나 바꿀 수 있습니다. 이동한 쪽만 쿨이 돌고, 바뀐 상대는 쿨이 없습니다.\n쿨타임: 4성 이하 %d웨이브 / 전설(5성) 이상 %d웨이브." % [Battle.MOVE_COOLDOWN_LOW, Battle.MOVE_COOLDOWN], UI.MUTED)
 	line.call("일시정지(II)와 정비 시간에는 전투만 멈추고 고용/승진/이동이 가능합니다. 정비/일시정지는 상단 II 또는 '계속하기'로 이어갑니다.\n무한 야근은 %d라운드마다, 그리고 보스 라운드 직전에 정비가 열립니다." % Battle.REST_EVERY, UI.MUTED)
-	line.call("선호 배치: 1) 배치1~3 슬롯 고르기 2) 원하는 책상에 직원 앉히기 3) '배치저장'. 이후 고용 시 저장한 빈자리부터 채웁니다. '배치삭제'로 지울 수 있습니다.", UI.TEXT)
+	line.call("선호 배치: 아래 '설정'에서 슬롯을 고르고, 원하는 책상에 직원을 앉힌 뒤 '지금 배치 저장'. 이후 고용 시 저장한 빈자리부터 채웁니다.", UI.TEXT)
 	line.call("야근은 %d라운드마다 랜덤 이벤트(수당 2배, 전력 질주, 고용 불가, 업무 폭주)가 납니다." % Battle.EVENT_EVERY, UI.MUTED)
 
 	section.call("고용 / 공격 우선순위")
-	line.call("고용 옆 '팀'으로 인사/개발/영업만 고용할 수 있습니다 (비용 %d). 공격 우선순위는 힌트 줄 버튼으로 바꿉니다." % Battle.HIRE_TEAM_COST, UI.MUTED)
+	line.call("고용 옆 '팀'으로 인사/개발/영업만 고용할 수 있습니다 (비용 %d). 공격 우선순위는 아래 '설정'에서 바꿉니다." % Battle.HIRE_TEAM_COST, UI.MUTED)
 	line.call("현재 고용: %s / 우선순위: %s / 시드: %d" % [Save.hire_team_label(), Save.target_mode_label(), battle.run_seed], UI.TEXT)
 
 	section.call("자동 승진")
-	line.call("현재 범위 1~%d성 / 팀: %s. '승진설정'에서 바꿀 수 있습니다." % [Save.merge_auto_grade(), Save.merge_auto_team_label()], UI.TEXT)
+	line.call("현재 범위 1~%d성 / 팀: %s. 아래 '설정'에서 바꿀 수 있습니다." % [Save.merge_auto_grade(), Save.merge_auto_team_label()], UI.TEXT)
 
 	section.call("적 방어력")
 	line.call("받는 피해 = 피해 x (1 - 방어 / (방어 + 100)). 괄호 안은 줄어드는 피해입니다.\n맵에서 체력바 옆 '물'(주황)/'마'(파랑) 표시는 그 피해가 잘 들어가는 적입니다.", UI.MUTED)
@@ -780,19 +781,10 @@ func _refresh_hud() -> void:
 		_hire_team_button.text = Save.hire_team_label()
 	_relic_button.visible = battle.relics > 0
 	_relic_button.text = "유물 x%d" % battle.relics
+	# 범위/팀은 설정 창에서 보여 주고 여기는 합칠 수 있는 쌍 수만
 	var pairs := battle.merge_auto_pairs_count()
-	var grade := Save.merge_auto_grade()
-	var team_tag := Save.merge_auto_team_label()
-	if team_tag == "전체":
-		_merge_button.text = "자동 승진  1~%d성  (%d)" % [grade, pairs]
-	else:
-		_merge_button.text = "자동 승진  %s 1~%d성  (%d)" % [team_tag, grade, pairs]
+	_merge_button.text = "자동 승진 %d" % pairs if pairs > 0 else "자동 승진"
 	_merge_button.disabled = false
-	if _slot_button:
-		var n := Save.desk_prefs(battle.stage_id).size()
-		_slot_button.text = "배치%d" % (Save.desk_pref_slot() + 1) if n == 0 else "배치%d/%d" % [Save.desk_pref_slot() + 1, n]
-	if _target_button:
-		_target_button.text = Save.target_mode_short()
 	if _recipe_button:
 		var ready := battle.any_can_awaken()
 		var sel_ready := battle.selected != null and battle.can_awaken(battle.selected)
@@ -804,11 +796,15 @@ func _refresh_hud() -> void:
 			UI.recolor_compact(_recipe_button, UI.GOLD, 6)
 		else:
 			_recipe_button.text = "신화표"
-			UI.recolor_compact(_recipe_button, Color("7a3fb0"), 6)
+			UI.recolor_compact(_recipe_button, UI.PURPLE, 6)
 	_refresh_setup_bar()
+	var per_team := {}
+	for t: Tower in battle.towers:
+		per_team[t.team] = int(per_team.get(t.team, 0)) + 1
 	for team in GameData.TEAMS:
 		_upgrade_labels[team].text = "%s Lv.%d" % [GameData.team_name(team), battle.team_level[team]]
 		_upgrade_costs[team].text = str(battle.upgrade_cost(team))
+		_team_counts[team].text = "%s %d명" % [GameData.team_name(team), int(per_team.get(team, 0))]
 
 
 func _process(_delta: float) -> void:
@@ -821,7 +817,7 @@ func _process(_delta: float) -> void:
 func _on_tower_selected(t: Tower) -> void:
 	_sell_armed = null
 	_card.visible = t != null
-	_hint.visible = t == null
+	_hint_card.visible = t == null
 	if t == null:
 		_upgrades.visible = true
 		return
