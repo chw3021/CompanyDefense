@@ -29,7 +29,7 @@ func _ready() -> void:
 	if not Save.has_user():
 		Save.create_user(Save.DEFAULT_NAME)
 	clip_contents = true
-	UI.backdrop(self, "res://assets/menu/menu_background.jpg", 0.82)
+	UI.sky_backdrop(self)
 	var root := UI.vbox(0)
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.clip_contents = true
@@ -245,10 +245,10 @@ func _build_nav() -> Control:
 	var margin := MarginContainer.new()
 	for side in ["left", "right"]:
 		margin.add_theme_constant_override("margin_" + side, 12)
-	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_top", 16)
 	margin.add_theme_constant_override("margin_bottom", 22)
 	bar.add_child(margin)
-	var row := UI.hbox(4)
+	var row := UI.hbox(8)
 	margin.add_child(row)
 	for i in TABS.size():
 		var b := Button.new()
@@ -260,11 +260,12 @@ func _build_nav() -> Control:
 		b.text = TABS[i][0]
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.add_theme_font_size_override("font_size", 20)
-		b.add_theme_constant_override("icon_max_width", 48)
+		b.add_theme_font_size_override("font_size", 22)
+		b.add_theme_constant_override("icon_max_width", 52)
 		b.clip_text = true
-		var idle := UI.box(Color(0, 0, 0, 0), 18, 10)
-		var active := UI.box(Color(UI.PRIMARY, 0.22), 18, 10)
+		# 고른 탭은 노란 말랑 버튼으로 툭 튀어나오고, 나머지는 파란 버튼
+		var idle := UI.button_box(UI.CARD, false, 8)
+		var active := UI.button_box(UI.GOLD, false, 8)
 		for state in ["normal", "hover", "focus", "disabled"]:
 			b.add_theme_stylebox_override(state, idle)
 		for state in ["pressed", "hover_pressed"]:
@@ -273,6 +274,10 @@ func _build_nav() -> Control:
 		b.add_theme_color_override("font_pressed_color", UI.TEXT)
 		b.add_theme_color_override("font_hover_pressed_color", UI.TEXT)
 		b.pressed.connect(show_tab.bind(i))
+		b.resized.connect(func(): b.pivot_offset = Vector2(b.size.x / 2, b.size.y))
+		b.pressed.connect(func():
+			Audio.ensure_web_unlocked()
+			Audio.click())
 		_nav_buttons.append(b)
 		row.add_child(b)
 	return bar
@@ -280,7 +285,11 @@ func _build_nav() -> Control:
 
 func show_tab(index: int) -> void:
 	for i in _nav_buttons.size():
-		_nav_buttons[i].set_pressed_no_signal(i == index)
+		var nb: Button = _nav_buttons[i]
+		nb.set_pressed_no_signal(i == index)
+		# 고른 탭은 아래를 기준으로 살짝 커져 위로 솟는다 (기준점은 _build_nav 에서 크기가 바뀔 때마다 맞춘다)
+		nb.create_tween().tween_property(nb, "scale", Vector2.ONE * (1.1 if i == index else 1.0), 0.18) \
+				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if index == _current_tab:
 		return
 	_current_tab = index

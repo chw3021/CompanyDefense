@@ -518,6 +518,54 @@ func backdrop(parent: Control, image_path: String, dim := 0.55) -> void:
 	parent.add_child(shade)
 
 
+## 밝은 하늘 그라데이션 + 천천히 흘러가는 구름 (로비처럼 아기자기한 화면 배경)
+func sky_backdrop(parent: Control) -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, Color("6ec6ff"))
+	grad.set_color(1, Color("d7f0ff"))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	gt.width = 4
+	gt.height = 256
+	var sky := TextureRect.new()
+	sky.texture = gt
+	sky.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sky.stretch_mode = TextureRect.STRETCH_SCALE
+	sky.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(sky)
+	var clouds := Clouds.new()
+	clouds.set_anchors_preset(Control.PRESET_FULL_RECT)
+	clouds.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(clouds)
+
+
+## 동글동글한 구름 몇 개가 옆으로 흘러간다
+class Clouds extends Control:
+	var _clouds: Array = []  # [x 비율, y 비율, 크기, 속도]
+
+	func _ready() -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		for i in 6:
+			_clouds.append([rng.randf(), 0.06 + i * 0.15 + rng.randf() * 0.05, rng.randf_range(50, 90), rng.randf_range(6, 14)])
+
+	func _process(delta: float) -> void:
+		for c in _clouds:
+			c[0] = fmod(c[0] + c[3] * delta / maxf(size.x, 1.0) + 1.3, 1.6) - 0.3
+		queue_redraw()
+
+	func _draw() -> void:
+		for c in _clouds:
+			var at := Vector2(c[0] * size.x, c[1] * size.y)
+			var r: float = c[2]
+			for puff in [[Vector2(-r * 0.9, r * 0.15), 0.6], [Vector2(0, -r * 0.1), 0.85], [Vector2(r * 0.9, r * 0.2), 0.55], [Vector2(r * 0.35, r * 0.3), 0.6], [Vector2(-r * 0.35, r * 0.3), 0.6]]:
+				# 겹치는 부분이 진해지지 않게 불투명한 색으로
+				draw_circle(at + puff[0], r * puff[1], Color("eef8ff"))
+
+
 func _click_feedback(b: Control) -> void:
 	# 웹: 버튼 press 제스처 안에서 오디오 unlock (autoload _input 보다 여기가 더 확실하다)
 	Audio.ensure_web_unlocked()

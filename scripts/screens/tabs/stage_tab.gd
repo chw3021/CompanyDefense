@@ -2,7 +2,7 @@
 class_name StageTab
 extends VBoxContainer
 
-const DIFFICULTY_COLORS := {"쉬움": Color("2fbf71"), "보통": Color("f0b43e"), "어려움": Color("e5534b"), "무한": Color("9b6bff")}
+const DIFFICULTY_COLORS := {"쉬움": Color("3ccf5a"), "보통": Color("ffb22e"), "어려움": Color("ff5a5a"), "무한": Color("a66bff")}
 const RANK_SHOW_MAX := 50
 
 var main
@@ -23,6 +23,41 @@ func _ready() -> void:
 	add_child(UI.scroll(list))
 	for id in range(1, StageDefs.COUNT + 1):
 		list.add_child(_stage_card(id))
+	add_child(_mascots())
+
+
+## 화면 아래에서 통통 튀는 팀별 신입 사원 셋 + 말풍선
+func _mascots() -> Control:
+	var box := Control.new()
+	box.custom_minimum_size.y = 190
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bubble := UI.panel(Color("ffffff"), 24, 12)
+	var say := UI.label(["오늘도 칼퇴 가능?", "야근은 싫어요!", "사무기기를 막아라!"].pick_random(), 24, UI.OUTLINE, HORIZONTAL_ALIGNMENT_CENTER)
+	say.add_theme_constant_override("outline_size", 0)
+	bubble.add_child(say)
+	bubble.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	bubble.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.add_child(bubble)
+	var row := UI.hbox(28)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.offset_top = 60
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(row)
+	for i in GameData.TEAMS.size():
+		var data: Dictionary = GameData.towers["tower_%s1" % GameData.TEAMS[i]]
+		var pic := UI.icon(GameData.asset(data.towerSpritePath), 120)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(pic)
+		# 서로 엇갈려 통통 튄다
+		pic.resized.connect(func(): pic.pivot_offset = Vector2(pic.size.x / 2, pic.size.y))
+		var tw := pic.create_tween().set_loops()
+		tw.tween_interval(i * 0.18)
+		tw.tween_property(pic, "scale", Vector2(1.08, 0.9), 0.16)
+		tw.tween_property(pic, "scale", Vector2(0.95, 1.06), 0.14)
+		tw.tween_property(pic, "scale", Vector2.ONE, 0.2).set_trans(Tween.TRANS_BACK)
+		tw.tween_interval(0.9 - i * 0.18)
+	return box
 
 
 func _stage_card(id: int) -> Control:
@@ -37,10 +72,11 @@ func _stage_card(id: int) -> Control:
 
 	var row := UI.hbox(18)
 	v.add_child(row)
-	# 스테이지 번호 원
-	var badge := UI.label(str(id), 48, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	# 스테이지 번호 원: 난이도 색 + 진한 외곽선
+	var badge := UI.label(str(id), 52, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	badge.custom_minimum_size = Vector2(100, 100)
-	badge.add_theme_stylebox_override("normal", UI.box(UI.PRIMARY if unlocked else UI.LINE, 50, 0))
+	var badge_box := UI.card_box(DIFFICULTY_COLORS[s.difficulty] if unlocked else UI.LINE, 50, 0)
+	badge.add_theme_stylebox_override("normal", badge_box)
 	row.add_child(badge)
 
 	var text := UI.vbox(6)
@@ -72,7 +108,15 @@ func _stage_card(id: int) -> Control:
 			text.add_child(UI.label("최고 점수 %d" % best, 24, UI.GOLD))
 	row.add_child(text)
 	if unlocked:
-		row.add_child(UI.icon_texture(UI.play_icon(), 40))
+		# 초록 동그라미 재생 버튼
+		var play := PanelContainer.new()
+		play.add_theme_stylebox_override("panel", UI.card_box(UI.SUCCESS, 34, 12))
+		play.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		play.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var ic := UI.icon_texture(UI.play_icon(), 36)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		play.add_child(ic)
+		row.add_child(play)
 	return b
 
 
@@ -155,7 +199,9 @@ func _start_with_coin_ad(id: int) -> void:
 
 func _chip(text: String, color: Color) -> Label:
 	var l := UI.label(text, 22, UI.TEXT)
-	var sb := UI.box(Color(color, 0.85), 14, 0)
+	var sb := UI.box(color, 14, 0)
+	sb.border_color = UI.OUTLINE
+	sb.set_border_width_all(2)
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
 	sb.content_margin_top = 4
