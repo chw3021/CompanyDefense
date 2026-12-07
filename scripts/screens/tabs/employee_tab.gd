@@ -48,29 +48,33 @@ func _catalog(team_filter: String) -> Array[String]:
 
 func _set_filter(team: String) -> void:
 	_filter = team
+	# 고른 필터는 그 팀 색 (전체는 노랑)
 	for key in _filter_buttons:
-		UI.recolor(_filter_buttons[key], UI.PRIMARY if key == team else UI.CARD)
+		var on_color: Color = UI.GOLD if key == "" else GameData.TEAM_COLORS[key]
+		UI.recolor(_filter_buttons[key], on_color if key == team else UI.CARD)
 	for child in _grid.get_children():
 		child.queue_free()
 	for id in _catalog(team):
 		_grid.add_child(_card(id))
 
 
+## 등급 색 카드 안에 밝은 창을 두고 SD 캐릭터를 세운다. 아래에 등급 리본과 레벨.
 func _card(id: String) -> Control:
 	var t: Dictionary = GameData.towers[id]
 	var locked := GameData.MYTHICS.has(id) and not GameData.mythic_unlocked(Save.user, id)
-	var parts := UI.card_button(UI.CARD, _open.bind(id))
+	var grade_color := GameData.tower_color(t)
+	var parts := UI.card_button(grade_color.darkened(0.15) if not locked else UI.LINE, _open.bind(id))
 	var b: Button = parts[0]
 	var v: VBoxContainer = parts[1]
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	var frame := UI.panel(Color(GameData.TEAM_COLORS[t.team], 0.22), 14, 6)
+	var frame := UI.panel(Color(GameData.TEAM_COLORS[t.team]).lerp(Color.WHITE, 0.72), 16, 6)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var portrait := UI.icon(GameData.asset(t.towerImagePath), 150)
+	var portrait := UI.icon(GameData.asset(t.towerSpritePath), 140)
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	frame.add_child(portrait)
 	if locked:
-		portrait.modulate = Color(0.18, 0.18, 0.22)
+		portrait.modulate = Color(0.1, 0.12, 0.25, 0.85)
 		var p := GameData.mythic_progress(Save.user, id)
 		var lock := UI.label("잠김\n%d/%d명" % [p[0], p[1]], 26, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 		lock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -82,11 +86,19 @@ func _card(id: String) -> Control:
 	var info := UI.hbox(6)
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 등급 리본: 진한 외곽선 두른 등급 색 알약
+	var ribbon := UI.label(GameData.grade_label(t), 20, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	var rb := UI.box(grade_color, 12, 0)
+	rb.border_color = UI.OUTLINE
+	rb.set_border_width_all(2)
+	rb.content_margin_left = 10
+	rb.content_margin_right = 10
+	ribbon.add_theme_stylebox_override("normal", rb)
+	info.add_child(ribbon)
 	if locked:
-		info.add_child(UI.label("해금 필요", 22, UI.DANGER))
+		info.add_child(UI.label("해금 필요", 20, UI.DANGER))
 	else:
 		info.add_child(UI.label("Lv.%d" % Save.user.towers[GameData.level_source(id)], 22, UI.GOLD))
-	info.add_child(UI.label(GameData.grade_label(t), 22, GameData.tower_color(t)))
 	v.add_child(info)
 	return b
 
@@ -108,15 +120,15 @@ func _open(id: String) -> void:
 	var v := UI.vbox(14)
 
 	var top := UI.hbox(20)
-	var frame := UI.panel(Color(GameData.TEAM_COLORS[t.team], 0.25), 18, 8)
-	var portrait := UI.icon(GameData.asset(t.towerImagePath), 200)
+	var frame := UI.panel(Color(GameData.TEAM_COLORS[t.team]).lerp(Color.WHITE, 0.72), 18, 8)
+	var portrait := UI.icon(GameData.asset(t.towerSpritePath), 200)
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	frame.add_child(portrait)
-	# 초상화를 누르면 크게 본다
+	# SD 캐릭터를 누르면 원래 일러스트를 크게 본다
 	frame.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	frame.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			_zoom(portrait.texture))
+			_zoom(load(GameData.asset(t.towerImagePath))))
 	top.add_child(frame)
 	var info := UI.vbox(8)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -141,7 +153,7 @@ func _open(id: String) -> void:
 		var skill_icon := UI.icon(GameData.asset(skill_img), 52)
 		skill_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		skill_head.add_child(skill_icon)
-	var skill_title := UI.label("스킬 " + str(skill.get("skillName", "")), 28, Color("9fc3ff"))
+	var skill_title := UI.label("스킬 " + str(skill.get("skillName", "")), 28, UI.GOLD)
 	skill_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	skill_title.clip_text = true
 	skill_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
