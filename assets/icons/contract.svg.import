@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://biconcontract001"
-path="res://.godot/imported/contract.svg-e68c5191fbfd7354cdde0a9999c14df1.ctex"
+uid="uid://b33s0ksjte0sq"
+path="res://.godot/imported/contract.svg-4c2ffe009bfa52b0c5e73619a625dda3.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/icons/contract.svg"
-dest_files=["res://.godot/imported/contract.svg-e68c5191fbfd7354cdde0a9999c14df1.ctex"]
+dest_files=["res://.godot/imported/contract.svg-4c2ffe009bfa52b0c5e73619a625dda3.ctex"]
 
 [params]
 

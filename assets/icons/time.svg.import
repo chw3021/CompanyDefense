@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bicontime00000001"
-path="res://.godot/imported/time.svg-acb8eab9d8cc97031eeda3bf8815f1d0.ctex"
+uid="uid://bq31o5lhjrsls"
+path="res://.godot/imported/time.svg-6c9071f564d3abc4258250bc06dd47fc.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/icons/time.svg"
-dest_files=["res://.godot/imported/time.svg-acb8eab9d8cc97031eeda3bf8815f1d0.ctex"]
+dest_files=["res://.godot/imported/time.svg-6c9071f564d3abc4258250bc06dd47fc.ctex"]
 
 [params]
 

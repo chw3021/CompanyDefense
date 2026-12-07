@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://biconmoney0000001"
-path="res://.godot/imported/money.svg-117190ecfaa5afc70b1e8d52b6aa0b16.ctex"
+uid="uid://bka2o4lhjrsls"
+path="res://.godot/imported/money.svg-7b0a8d250c85f7428f3d3fae0cf6b920.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/icons/money.svg"
-dest_files=["res://.godot/imported/money.svg-117190ecfaa5afc70b1e8d52b6aa0b16.ctex"]
+dest_files=["res://.godot/imported/money.svg-7b0a8d250c85f7428f3d3fae0cf6b920.ctex"]
 
 [params]
 

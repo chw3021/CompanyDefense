@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://biconenergydrink"
-path="res://.godot/imported/energy-drink.svg-3ebf063b2cd733d3b4f3f3de1104360d.ctex"
+uid="uid://b35rqih8uciga"
+path="res://.godot/imported/energy-drink.svg-a6df3ef1578912eee93d5a2573473d8f.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/icons/energy-drink.svg"
-dest_files=["res://.godot/imported/energy-drink.svg-3ebf063b2cd733d3b4f3f3de1104360d.ctex"]
+dest_files=["res://.godot/imported/energy-drink.svg-a6df3ef1578912eee93d5a2573473d8f.ctex"]
 
 [params]
 

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://biconcancel000001"
-path="res://.godot/imported/cancel.svg-546b3ec7b13914652581b10f94ed1878.ctex"
+uid="uid://8u2mi6hjrsls"
+path="res://.godot/imported/cancel.svg-b7f393ce84de096bbe5d38e11d823eba.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/icons/cancel.svg"
-dest_files=["res://.godot/imported/cancel.svg-546b3ec7b13914652581b10f94ed1878.ctex"]
+dest_files=["res://.godot/imported/cancel.svg-b7f393ce84de096bbe5d38e11d823eba.ctex"]
 
 [params]
 

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bhobbyreading0001"
-path="res://.godot/imported/reading.svg-2b48cf675b979a55af5faedade5ea8f5.ctex"
+uid="uid://das0okpds628s"
+path="res://.godot/imported/reading.svg-5a9bb5ab215b33f3129acbf4d3d2f2b9.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/hobby/reading.svg"
-dest_files=["res://.godot/imported/reading.svg-2b48cf675b979a55af5faedade5ea8f5.ctex"]
+dest_files=["res://.godot/imported/reading.svg-5a9bb5ab215b33f3129acbf4d3d2f2b9.ctex"]
 
 [params]
 

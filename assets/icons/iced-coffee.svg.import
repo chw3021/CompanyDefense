@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://biconicedcoffee1"
-path="res://.godot/imported/iced-coffee.svg-aee2bf9232703ed954d45091e61359fd.ctex"
+uid="uid://b4agp3dxvyd6q"
+path="res://.godot/imported/iced-coffee.svg-a857ff7c44f1733bf6dc7e2ae9851e53.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/icons/iced-coffee.svg"
-dest_files=["res://.godot/imported/iced-coffee.svg-aee2bf9232703ed954d45091e61359fd.ctex"]
+dest_files=["res://.godot/imported/iced-coffee.svg-a857ff7c44f1733bf6dc7e2ae9851e53.ctex"]
 
 [params]
 

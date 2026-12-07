@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://biconbadge000001"
-path="res://.godot/imported/badge.svg-f7f392cc01fe3e6896de16107dd5948a.ctex"
+uid="uid://b32eo6gbik0sq"
+path="res://.godot/imported/badge.svg-3b6ad540d78e692494739da333156124.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/icons/badge.svg"
-dest_files=["res://.godot/imported/badge.svg-f7f392cc01fe3e6896de16107dd5948a.ctex"]
+dest_files=["res://.godot/imported/badge.svg-3b6ad540d78e692494739da333156124.ctex"]
 
 [params]
 

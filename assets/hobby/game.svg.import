@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bhobbygame0000001"
-path="res://.godot/imported/game.svg-742cfdc6f56b811f84a78c020d3ad314.ctex"
+uid="uid://dahv1l7qd628s"
+path="res://.godot/imported/game.svg-b9211d0fd4ae0d46597ac03b11132625.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/hobby/game.svg"
-dest_files=["res://.godot/imported/game.svg-742cfdc6f56b811f84a78c020d3ad314.ctex"]
+dest_files=["res://.godot/imported/game.svg-b9211d0fd4ae0d46597ac03b11132625.ctex"]
 
 [params]
 

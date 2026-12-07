@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bhobbystock00001"
-path="res://.godot/imported/stock.svg-eedc94191ed2115e4bd126dea4bb4864.ctex"
+uid="uid://b54eejghrff3e"
+path="res://.godot/imported/stock.svg-40395777f532d883e1453f89840a6bea.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/hobby/stock.svg"
-dest_files=["res://.godot/imported/stock.svg-eedc94191ed2115e4bd126dea4bb4864.ctex"]
+dest_files=["res://.godot/imported/stock.svg-40395777f532d883e1453f89840a6bea.ctex"]
 
 [params]
 

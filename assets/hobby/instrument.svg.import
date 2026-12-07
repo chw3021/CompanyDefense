@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bhobbyinstrume01"
-path="res://.godot/imported/instrument.svg-93422a15c0292ec9dfb5bf562c93f7e5.ctex"
+uid="uid://b5327nxol0s3e"
+path="res://.godot/imported/instrument.svg-dfb6fbd3600a2e11983cedd1c18678c4.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/hobby/instrument.svg"
-dest_files=["res://.godot/imported/instrument.svg-93422a15c0292ec9dfb5bf562c93f7e5.ctex"]
+dest_files=["res://.godot/imported/instrument.svg-dfb6fbd3600a2e11983cedd1c18678c4.ctex"]
 
 [params]
 
