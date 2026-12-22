@@ -675,10 +675,18 @@ func _open_profile() -> void:
 	var level_sum := 0
 	for id in u.towers:
 		level_sum += int(u.towers[id])
+	var cleared := 0
+	var total := 0
+	for id in StageDefs.STAGES:
+		if StageDefs.is_endless(id):
+			continue
+		total += 1
+		if id <= u.max_cleared:
+			cleared += 1
 	var v := UI.vbox(16)
 	var info := UI.panel(UI.CARD, 16, 20)
 	info.add_child(UI.label("닉네임: %s\n스테이지 클리어: %d / %d\n무한 야근 최고 라운드: %d\n플레이 %d회 / 승리 %d회\n보유 골드: %d\n직원 레벨 합계: %d" % [
-			u.name, u.max_cleared, StageDefs.COUNT, u.round_best, u.games_played, u.games_won, u.gold, level_sum], 26))
+			u.name, cleared, total, u.round_best, u.games_played, u.games_won, u.gold, level_sum], 26))
 	v.add_child(info)
 	var box := UI.panel(UI.CARD, 16, 20)
 	var bv := UI.vbox(12)
