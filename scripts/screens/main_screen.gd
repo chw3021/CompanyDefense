@@ -73,7 +73,7 @@ func _notification(what: int) -> void:
 			return
 		_exit_modal = UI.modal("게임 종료", UI.label("게임을 종료할까요?", 30, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER), [
 			["취소", UI.CARD_HI],
-			["종료", UI.DANGER, func(): get_tree().quit()],
+			["종료", UI.DANGER, Audio.quit_game],
 		], self)
 
 

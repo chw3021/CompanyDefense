@@ -315,7 +315,7 @@ func _next_round() -> void:
 	coins += bonus
 	_tick_reposition_cds()
 	message.emit("라운드 보너스 +%d" % bonus, UI.GOLD)
-	# 10라운드마다(보스 라운드 포함) 정비 - 큐잉은 end_rest 에서
+	# 자동 정비가 열릴 때만 다음 라운드 시작을 end_rest까지 미룬다.
 	if _should_auto_rest():
 		var boss := wave_has_boss(wave_index)
 		_begin_rest("보스 등장 전 정비" if boss else "%d라운드 정비" % REST_EVERY)
@@ -326,7 +326,7 @@ func _next_round() -> void:
 
 func _should_auto_rest() -> bool:
 	# 야근: 보스 라운드(5/10...) + 10라운드마다 정비
-	if not loop:
+	if not loop or not Save.endless_auto_rest():
 		return false
 	var shown := wave_index + 1
 	return shown % REST_EVERY == 0 or wave_has_boss(wave_index)
@@ -552,7 +552,7 @@ func roll_special_id() -> String:
 	return pick_id(GameData.SPECIALS.keys())
 
 
-## 유물 하나를 써서 지정한 특수 직원을 빈 자리에 배치. 성공 시 true
+## 유물로 특수 직원을 배치하되 하단에 표시 중인 직원 선택은 유지한다.
 func place_special(special_id: String) -> bool:
 	if finished or relics <= 0:
 		return false
@@ -566,7 +566,6 @@ func place_special(special_id: String) -> bool:
 	var t := _place(special_id, free[0])
 	tower_placed.emit(t, true)
 	floating.emit("특수 직원!", t.center() + Vector2(0, -cell * 0.5), GameData.SPECIAL_COLOR)
-	select(t)
 	hud_changed.emit()
 	return true
 

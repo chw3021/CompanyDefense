@@ -702,6 +702,15 @@ func set_game_speed(speed: float) -> void:
 	settings.save(SETTINGS_PATH)
 
 
+func endless_auto_rest() -> bool:
+	return bool(settings.get_value("game", "endless_auto_rest", true))
+
+
+func set_endless_auto_rest(enabled: bool) -> void:
+	settings.set_value("game", "endless_auto_rest", enabled)
+	settings.save(SETTINGS_PATH)
+
+
 ## 스킬 이펙트 스프라이트 불투명도 (0 = 안 보임, 1 = 원본)
 func effect_alpha() -> float:
 	return settings.get_value("game", "effect_alpha", 0.75)

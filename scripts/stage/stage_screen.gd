@@ -358,6 +358,8 @@ func _open_battle_settings() -> void:
 			_refresh_hud())
 		v.add_child(b)
 
+	if battle.loop:
+		v.add_child(UI.endless_rest_option())
 	v.add_child(UI.label("자동 승진", 26, UI.GOLD))
 	add_cycle.call(func(): return "승진 범위: 1~%d성" % Save.merge_auto_grade(), Save.cycle_merge_auto_grade)
 	add_cycle.call(func(): return "팀 필터: %s" % Save.merge_auto_team_label(), Save.cycle_merge_auto_team)
@@ -378,7 +380,12 @@ func _open_battle_settings() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pref_row.add_child(b)
 	v.add_child(pref_row)
-	UI.modal("전투 설정", UI.bind_modal_scroll(UI.scroll(v), 560.0, 560.0), [["닫기", UI.CARD_HI]], self)
+	var modal := UI.modal("전투 설정", UI.bind_modal_scroll(UI.scroll(v), 560.0, 560.0), [["닫기", UI.CARD_HI]], self)
+	if battle.loop:
+		# 정비 중에 껐다면 설정창을 닫을 때만 재개한다. 수동 일시정지는 유지한다.
+		modal.tree_exited.connect(func():
+			if battle.resting and not Save.endless_auto_rest():
+				battle.end_rest())
 
 
 func _build_upgrade_card(team: String) -> Button:
@@ -668,7 +675,7 @@ func _open_help() -> void:
 
 	section.call("자리 이동 / 정비")
 	line.call("모든 직원은 빈 책상이나 다른 직원이 앉은 책상으로 끌어 자리를 옮기거나 바꿀 수 있습니다. 이동한 쪽만 쿨이 돌고, 바뀐 상대는 쿨이 없습니다.\n쿨타임: 4성 이하 %d웨이브 / 전설(5성) 이상 %d웨이브." % [Battle.MOVE_COOLDOWN_LOW, Battle.MOVE_COOLDOWN], UI.MUTED)
-	line.call("일시정지(II)와 정비 시간에는 전투만 멈추고 고용/승진/이동이 가능합니다. 정비/일시정지는 상단 II 또는 '계속하기'로 이어갑니다.\n무한 야근은 %d라운드마다, 그리고 보스 라운드 직전에 정비가 열립니다." % Battle.REST_EVERY, UI.MUTED)
+	line.call("일시정지(II)와 정비 시간에는 전투만 멈추고 고용/승진/이동이 가능합니다. 정비/일시정지는 상단 II 또는 '계속하기'로 이어갑니다.\n무한 야근에서 자동 정비를 켜면 %d라운드마다, 그리고 보스 라운드 직전에 정비가 열립니다. 입장 전이나 전투 설정에서 끌 수 있습니다." % Battle.REST_EVERY, UI.MUTED)
 	line.call("선호 배치: 아래 '설정'에서 슬롯을 고르고, 원하는 책상에 직원을 앉힌 뒤 '지금 배치 저장'. 이후 고용 시 저장한 빈자리부터 채웁니다.", UI.TEXT)
 	line.call("야근은 %d라운드마다 랜덤 이벤트(수당 2배, 전력 질주, 고용 불가, 업무 폭주)가 납니다." % Battle.EVENT_EVERY, UI.MUTED)
 

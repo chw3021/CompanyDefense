@@ -124,6 +124,8 @@ func _open_stage(id: int) -> void:
 	if not Save.is_stage_unlocked(id):
 		return
 	var body := UI.vbox(12)
+	if StageDefs.is_endless(id):
+		body.add_child(UI.endless_rest_option())
 	body.add_child(UI.label("입장 전에 시작 코인을 받을 수 있습니다.\n(전투가 시작된 뒤에는 광고가 나오지 않습니다)", 24, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	body.add_child(UI.label("광고 보상: 시작 코인 +%d" % Save.START_COIN_AD_BONUS, 28, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	var buttons := [

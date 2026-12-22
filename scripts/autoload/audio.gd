@@ -29,6 +29,7 @@ var _bgm_track := ""  # 네이티브 실제 재생 중 트랙 id
 var _playlist_idx := 0
 var _pending_bgm := "lobby"
 var _unlock_tries := 0
+var _quitting := false
 
 
 func _ready() -> void:
@@ -60,7 +61,36 @@ func _ready() -> void:
 		set_process_input(true)
 		set_process_unhandled_input(true)
 	else:
+		# 창 닫기와 뒤로 가기도 재생 객체를 정리한 뒤 종료한다.
+		get_tree().auto_accept_quit = false
+		get_tree().quit_on_go_back = false
+		get_window().close_requested.connect(quit_game)
 		play_bgm("lobby")
+
+
+func quit_game() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	var tree := get_tree()
+	tree.paused = true
+	var playbacks: Array[WeakRef] = []
+	var players := _players.duplicate()
+	if _bgm:
+		players.append(_bgm)
+	for player: AudioStreamPlayer in players:
+		if player.playing and not OS.has_feature("web"):
+			playbacks.append(weakref(player.get_stream_playback()))
+		player.stop()
+		player.stream = null
+	_html_bgm_stop()
+	_streams.clear()
+	# stop() 후에도 오디오 스레드가 재생 객체를 참조할 수 있다.
+	# 장치가 응답하지 않아도 종료가 막히지 않도록 대기 시간을 제한한다.
+	var deadline := Time.get_ticks_msec() + 500
+	while Time.get_ticks_msec() < deadline and playbacks.any(func(ref: WeakRef): return ref.get_ref() != null):
+		await tree.process_frame
+	tree.quit()
 
 
 func _process(_dt: float) -> void:
@@ -453,7 +483,7 @@ func _play_native_track(track: String) -> void:
 
 
 func play(id: String, pitch := 1.0, gap_ms := 40) -> void:
-	if _master_volume() <= 0.001 or Save.volume_sfx() <= 0.001:
+	if _quitting or _master_volume() <= 0.001 or Save.volume_sfx() <= 0.001:
 		return
 	if not _streams.has(id) or _players.is_empty():
 		return
@@ -473,6 +503,8 @@ func play(id: String, pitch := 1.0, gap_ms := 40) -> void:
 
 
 func play_bgm(id: String = "lobby") -> void:
+	if _quitting:
+		return
 	if id == "office":
 		id = "lobby"
 	_pending_bgm = id
@@ -511,6 +543,8 @@ func play_stage_bgm(stage_id: int) -> void:
 
 
 func play_sting(id: String) -> void:
+	if _quitting:
+		return
 	if _master_volume() <= 0.001 or Save.volume_bgm() <= 0.001:
 		stop_bgm()
 		return

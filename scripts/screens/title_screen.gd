@@ -59,7 +59,7 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		get_tree().quit()
+		Audio.quit_game()
 
 
 func _on_start() -> void:

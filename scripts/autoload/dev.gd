@@ -82,4 +82,4 @@ func find_button(node: Node, text: String) -> BaseButton:
 
 func finish() -> void:
 	say("done")
-	get_tree().quit()
+	Audio.quit_game()

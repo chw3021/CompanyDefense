@@ -180,6 +180,22 @@ func hold_button(text: String, color: Color, action := Callable(), size := 30) -
 	return b
 
 
+func endless_rest_option() -> VBoxContainer:
+	var box := vbox(8)
+	var toggle := button("", PRIMARY, Callable(), 26)
+	toggle.custom_minimum_size.y = 68
+	var refresh := func():
+		toggle.text = "자동 정비: %s" % ("켬" if Save.endless_auto_rest() else "끔")
+		recolor(toggle, PRIMARY if Save.endless_auto_rest() else CARD_HI)
+	toggle.pressed.connect(func():
+		Save.set_endless_auto_rest(not Save.endless_auto_rest())
+		refresh.call())
+	refresh.call()
+	box.add_child(toggle)
+	box.add_child(wrap_label("끄면 보스 라운드도 멈추지 않고 이어집니다. 필요할 때 상단 II 버튼으로 일시정지할 수 있습니다.", 22, MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	return box
+
+
 func _style_button(b: Button, text: String, color: Color, size: int) -> void:
 	b.text = text
 	b.add_theme_font_size_override("font_size", size)
