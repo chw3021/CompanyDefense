@@ -1,6 +1,10 @@
 # 공통 UI: 색상 팔레트, 테마, 자주 쓰는 위젯 생성 헬퍼, 토스트, 모달 창, 화면 전환.
 extends Node
 
+signal cancel_holds
+
+const HoldButton = preload("res://scripts/ui/hold_button.gd")
+
 const BG := Color("1d2a5c")
 const PANEL := Color("2c3f86")
 const CARD := Color("3a55b0")
@@ -161,13 +165,25 @@ func outlined(text: String, size := 30, color := TEXT, outline := 8) -> Label:
 
 func button(text: String, color := PRIMARY, on_pressed: Callable = Callable(), size := 30) -> Button:
 	var b := Button.new()
-	b.text = text
-	b.add_theme_font_size_override("font_size", size)
-	recolor(b, color)
+	_style_button(b, text, color, size)
 	if on_pressed.is_valid():
 		b.pressed.connect(on_pressed)
 	b.pressed.connect(_click_feedback.bind(b))
 	return b
+
+
+func hold_button(text: String, color: Color, action := Callable(), size := 30) -> HoldButton:
+	var b := HoldButton.new()
+	_style_button(b, text, color, size)
+	b.action = action
+	cancel_holds.connect(b.cancel_hold)
+	return b
+
+
+func _style_button(b: Button, text: String, color: Color, size: int) -> void:
+	b.text = text
+	b.add_theme_font_size_override("font_size", size)
+	recolor(b, color)
 
 
 func recolor(b: Button, color: Color) -> void:
@@ -604,6 +620,7 @@ func toast(text: String, color := TEXT) -> void:
 ## 화면을 어둡게 덮는 모달 창. content 를 카드 안에 넣어 보여 주고, 닫는 함수를 돌려준다.
 ## buttons: [[텍스트, 색, 콜백], ...] - 콜백 뒤에 창이 닫힌다.
 func modal(title: String, content: Control, buttons: Array = [], parent: Node = null, dismiss_on_backdrop := true) -> Control:
+	cancel_holds.emit()
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -682,6 +699,7 @@ func modal(title: String, content: Control, buttons: Array = [], parent: Node = 
 func close_modal(root: Control) -> void:
 	if not is_instance_valid(root):
 		return
+	cancel_holds.emit()
 	var layer := root.get_parent()
 	var tw := root.create_tween()
 	tw.tween_property(root, "modulate:a", 0.0, 0.12)
@@ -691,6 +709,7 @@ func close_modal(root: Control) -> void:
 # ------------------------------------------------------------------ 화면 전환
 
 func go(scene_path: String, setup: Callable = Callable()) -> void:
+	cancel_holds.emit()
 	_fade.mouse_filter = Control.MOUSE_FILTER_STOP
 	var tw := create_tween()
 	tw.tween_property(_fade, "color:a", 1.0, 0.15)

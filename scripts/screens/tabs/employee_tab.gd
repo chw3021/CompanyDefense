@@ -173,7 +173,7 @@ func _open(id: String) -> void:
 		UI.modal(t.towerName, UI.bind_modal_scroll(UI.scroll(v)), [["닫기", UI.CARD_HI]], main)
 		return
 
-	var level_up := UI.button("", UI.SUCCESS, Callable(), 26)
+	var level_up := UI.hold_button("", UI.SUCCESS, Callable(), 26)
 	level_up.custom_minimum_size.y = 84
 	level_up.clip_text = true
 	UI.recolor_compact(level_up, UI.SUCCESS, 10)
@@ -185,17 +185,18 @@ func _open(id: String) -> void:
 		stats.text = stats_text(id, level)
 		level_up.disabled = maxed
 		level_up.text = "최대 레벨" if maxed else "레벨 업 (%d 골드)" % GameData.tower_upgrade_cost(t, level)
-	level_up.pressed.connect(func():
+	level_up.action = func() -> bool:
 		var level: int = Save.user.towers[id]
 		if level >= GameData.MAX_TOWER_LEVEL:
-			return
+			return false
 		if not Save.spend_gold(GameData.tower_upgrade_cost(t, level)):
 			UI.toast("골드가 부족합니다", UI.DANGER)
-			return
+			return false
 		Save.user.towers[id] = level + 1
 		Save.save()
 		refresh.call()
-		_set_filter(_filter))
+		_set_filter(_filter)
+		return true
 	refresh.call()
 	UI.modal(t.towerName, UI.bind_modal_scroll(UI.scroll(v)), [["닫기", UI.CARD_HI]], main)
 

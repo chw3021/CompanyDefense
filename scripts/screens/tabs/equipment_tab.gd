@@ -65,7 +65,7 @@ func _open(id: String) -> void:
 	v.add_child(level_label)
 	var effect := UI.label("", 26, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	v.add_child(effect)
-	var buy := UI.button("", UI.SUCCESS)
+	var buy := UI.hold_button("", UI.SUCCESS)
 	buy.custom_minimum_size.y = 90
 	v.add_child(buy)
 	var refresh := func():
@@ -78,16 +78,17 @@ func _open(id: String) -> void:
 		effect.text = text
 		buy.disabled = maxed
 		buy.text = "최대 레벨" if maxed else "%s  (%d 골드)" % ["구매" if lv <= 0 else "강화", GameData.equipment_cost(eq, lv)]
-	buy.pressed.connect(func():
+	buy.action = func() -> bool:
 		var lv: int = Save.user.equipment[id]
 		if lv >= GameData.MAX_EQUIPMENT_LEVEL:
-			return
+			return false
 		if not Save.spend_gold(GameData.equipment_cost(eq, lv)):
 			UI.toast("골드가 부족합니다", UI.DANGER)
-			return
+			return false
 		Save.user.equipment[id] = lv + 1
 		Save.save()
 		refresh.call()
-		_refresh())
+		_refresh()
+		return true
 	refresh.call()
 	UI.modal(eq.eqName, v, [["닫기", UI.CARD_HI]], main)

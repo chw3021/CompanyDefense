@@ -35,5 +35,6 @@ func _input(event: InputEvent) -> void:
 			if event.position.distance_to(_origin) < DEADZONE:
 				return
 			_dragging = true
+			UI.cancel_holds.emit()
 		s.scroll_vertical -= int(event.relative.y)
 		get_viewport().set_input_as_handled()

@@ -259,7 +259,7 @@ func _build_panel() -> Control:
 	side.add_child(_relic_button)
 	actions.add_child(side)
 
-	_hire_button = UI.button("고용", UI.SUCCESS, battle.hire, 34)
+	_hire_button = UI.hold_button("고용", UI.SUCCESS, battle.hire, 34)
 	_hire_button.icon = load("res://assets/icons/work.png")
 	_hire_button.expand_icon = true
 	_hire_button.add_theme_constant_override("icon_max_width", 48)
@@ -382,7 +382,7 @@ func _open_battle_settings() -> void:
 
 
 func _build_upgrade_card(team: String) -> Button:
-	var b := UI.button("", UI.CARD, func(): battle.upgrade_team(team), 18)
+	var b := UI.hold_button("", UI.CARD, battle.upgrade_team.bind(team), 18)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.custom_minimum_size = Vector2(0, 96)
 	b.clip_contents = false

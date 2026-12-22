@@ -519,31 +519,32 @@ func _remove(t: Tower) -> void:
 		select(null)
 
 
-func hire() -> void:
+func hire() -> bool:
 	if finished:
-		return
+		return false
 	if hire_blocked:
 		message.emit("이벤트 중이라 고용할 수 없습니다", UI.WARN)
-		return
+		return false
 	var cost := hire_cost()
 	if coins < cost:
 		message.emit("코인이 부족합니다", UI.DANGER)
-		return
+		return false
 	var free := _free_desks_preferred()
 	if free.is_empty():
 		message.emit("빈 자리가 없습니다", UI.DANGER)
-		return
+		return false
 	var candidates := GameData.towers_of_grade(1)
 	var team := Save.hire_team()
 	if team != "":
 		candidates = candidates.filter(func(id): return GameData.towers[id].team == team)
 	if candidates.is_empty():
 		message.emit("소환할 수 있는 직원이 없습니다", UI.DANGER)
-		return
+		return false
 	coins -= cost
 	tower_placed.emit(_place(pick_id(candidates), free[0]), false)
 	session.hires += 1
 	hud_changed.emit()
+	return true
 
 
 ## 유물로 뽑을 특수 직원 id (배치 전 미리보기/리롤용)
@@ -925,13 +926,13 @@ func upgrade_cost(team: String) -> int:
 	return 50 * team_level[team]
 
 
-func upgrade_team(team: String) -> void:
+func upgrade_team(team: String) -> bool:
 	if finished:
-		return
+		return false
 	var cost := upgrade_cost(team)
 	if coins < cost:
 		message.emit("코인이 부족합니다", UI.DANGER)
-		return
+		return false
 	coins -= cost
 	team_level[team] += 1
 	for t: Tower in towers:
@@ -940,6 +941,7 @@ func upgrade_team(team: String) -> void:
 	hud_changed.emit()
 	if selected:
 		tower_selected.emit(selected)
+	return true
 
 
 # ------------------------------------------------------------------ 재화 / 효과

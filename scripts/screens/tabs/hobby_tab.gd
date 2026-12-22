@@ -19,7 +19,7 @@ func _ready() -> void:
 		grid.add_child(_card(id))
 	add_child(UI.scroll(grid))
 
-	var go := UI.button("취미 활동 하기!  (시간 1)", UI.SUCCESS, _do_hobby, 34)
+	var go := UI.hold_button("취미 활동 하기!  (시간 1)", UI.SUCCESS, _do_hobby, 34)
 	go.icon = load("res://assets/icons/time.svg")
 	go.expand_icon = true
 	go.custom_minimum_size.y = 110
@@ -161,11 +161,11 @@ func _watch_corp_ad() -> void:
 		main.refresh_top_bar()
 
 
-func _do_hobby() -> void:
+func _do_hobby() -> bool:
 	if not Save.spend_time():
 		_result.text = "시간이 부족합니다. 광고로 충전할 수 있습니다."
 		_result.add_theme_color_override("font_color", UI.DANGER)
-		return
+		return false
 	# 최대 레벨에 닿은 취미는 더 오르지 않게 뽑기에서 뺀다
 	var id: String = GameData.hobby_ids.filter(func(h): return not GameData.hobby_maxed(h, Save.user.hobbies[h])).pick_random()
 	Save.user.hobbies[id] += 1
@@ -180,6 +180,7 @@ func _do_hobby() -> void:
 	for i in 2:
 		tw.tween_property(card, "modulate", Color(1.6, 1.6, 1.2), 0.12)
 		tw.tween_property(card, "modulate", Color.WHITE, 0.12)
+	return true
 
 
 func _open(id: String) -> void:
