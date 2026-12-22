@@ -48,9 +48,9 @@ func _ready() -> void:
 		_bgm.bus = BUS_BGM
 		_bgm.finished.connect(_on_native_bgm_finished)
 		add_child(_bgm)
-	_alog("ready web=%s sfx=%d master=%.2f bgm=%.2f muted_sfx=%s html5_bgm=%s" % [
+	_alog("ready web=%s sfx=%d master=%.2f bgm=%.2f muted=%s html5_bgm=%s" % [
 		OS.has_feature("web"), _streams.size(),
-		Save.volume_master(), Save.volume_bgm(), Save.sfx_muted(),
+		Save.volume_master(), Save.volume_bgm(), Save.audio_muted(),
 		OS.has_feature("web"),
 	])
 	if OS.has_feature("web"):
@@ -121,15 +121,12 @@ func _finish_web_unlock() -> void:
 	_publish_ctx_to_window()
 	var ctx := _resume_web_audio_context()
 	_alog("unlock ctx=%s" % ctx)
-	var master_idx := AudioServer.get_bus_index(BUS_MASTER)
-	if master_idx >= 0:
-		AudioServer.set_bus_mute(master_idx, false)
-	apply_volumes()
-	if _streams.has("click") and not Save.sfx_muted():
-		_play_now("click", 1.0)
-	# HTML5 Audio 는 제스처 안에서 play() 해야 함
-	play_bgm(_pending_bgm if _pending_bgm != "" else "lobby", true)
 	_web_unlocked = true
+	apply_volumes()
+	play("click")
+	# HTML5 Audio 는 제스처 안에서 play() 해야 함
+	if _pending_bgm != "":
+		play_bgm(_pending_bgm)
 	set_process_input(false)
 	set_process_unhandled_input(false)
 	_alog("fully unlocked (html5 bgm)")
@@ -185,7 +182,6 @@ func _html_bgm_preload() -> void:
 		(function () {
 			window.__cdBgm = window.__cdBgm || {};
 			window.__cdBgmId = window.__cdBgmId || '';
-			window.__cdBgmVol = window.__cdBgmVol || 0.8;
 			window.__cdBgmFadeOut = 2.5;
 			window.__cdBgmFadeIn = 1.0;
 			window.__cdPlaylists = { stage_hard: ['stage_hard', 'stage_hard_2'] };
@@ -227,6 +223,7 @@ func _html_bgm_preload() -> void:
 				a.__cdFading = false;
 				if (a.__cdFadeIn) { clearInterval(a.__cdFadeIn); a.__cdFadeIn = null; }
 				try { a.currentTime = 0; } catch (e) {}
+				a.muted = window.__cdBgmVol === 0;
 				a.volume = fadeIn ? 0 : window.__cdBgmVol;
 				var p = a.play();
 				var after = function () {
@@ -247,7 +244,7 @@ func _html_bgm_preload() -> void:
 				a.__cdFading = false;
 				a.__cdFadeIn = null;
 				a.addEventListener('timeupdate', function () {
-					if (!a.__cdLoop || !a.duration || a.paused || a.__cdFading) return;
+					if (!a.__cdLoop || !a.duration || a.paused) return;
 					var left = a.duration - a.currentTime;
 					if (left <= window.__cdBgmFadeOut && left > 0.05) {
 						a.__cdFading = true;
@@ -286,12 +283,10 @@ func _html_bgm_preload() -> void:
 func _html_bgm_play(id: String, loop: bool) -> void:
 	if not OS.has_feature("web"):
 		return
-	var vol := clampf(Save.volume_bgm() * Save.volume_master(), 0.0, 1.0)
 	var js := """
 		(function () {
 			try {
 				window.__cdBgm = window.__cdBgm || {};
-				window.__cdBgmVol = %s;
 				var logical = %s;
 				var loop = %s;
 				var list = (window.__cdPlaylists || {})[logical];
@@ -311,9 +306,9 @@ func _html_bgm_play(id: String, loop: bool) -> void:
 				console.warn('[Audio/html] play error', e);
 			}
 		})();
-	""" % [JSON.stringify(vol), JSON.stringify(id), "true" if loop else "false"]
+	""" % [JSON.stringify(id), "true" if loop else "false"]
 	JavaScriptBridge.eval(js)
-	_alog("html5 play_bgm(%s) vol=%.2f loop=%s" % [id, vol, loop])
+	_alog("html5 play_bgm(%s) loop=%s" % [id, loop])
 
 
 func _html_bgm_stop() -> void:
@@ -335,10 +330,9 @@ func _html_bgm_stop() -> void:
 	""")
 
 
-func _html_bgm_set_volume() -> void:
+func _html_bgm_set_volume(vol: float) -> void:
 	if not OS.has_feature("web"):
 		return
-	var vol := clampf(Save.volume_bgm() * Save.volume_master(), 0.0, 1.0)
 	JavaScriptBridge.eval("""
 		(function () {
 			var vol = %s;
@@ -346,8 +340,9 @@ func _html_bgm_set_volume() -> void:
 			var m = window.__cdBgm || {};
 			Object.keys(m).forEach(function (k) {
 				var a = m[k];
-				if (!a || a.__cdFading || a.__cdFadeIn) return;
-				a.volume = Math.max(0, Math.min(1, vol));
+				if (!a) return;
+				a.muted = vol === 0;
+				if (a.muted || (!a.__cdFading && !a.__cdFadeIn)) a.volume = vol;
 			});
 		})();
 	""" % JSON.stringify(vol))
@@ -366,12 +361,21 @@ func _ensure_bus(name: String) -> void:
 	AudioServer.set_bus_send(idx, BUS_MASTER)
 
 
+func _master_volume() -> float:
+	return 0.0 if Save.audio_muted() else Save.volume_master()
+
+
 func apply_volumes() -> void:
-	_set_bus_linear(BUS_MASTER, Save.volume_master())
+	var master := _master_volume()
+	_set_bus_linear(BUS_MASTER, master)
 	_set_bus_linear(BUS_BGM, Save.volume_bgm())
-	_set_bus_linear(BUS_SFX, 0.0 if Save.sfx_muted() else Save.volume_sfx())
+	_set_bus_linear(BUS_SFX, Save.volume_sfx())
+	if master <= 0.001 or Save.volume_sfx() <= 0.001:
+		for player in _players:
+			player.stop()
 	if OS.has_feature("web"):
-		_html_bgm_set_volume()
+		# 브라우저의 Audio는 Godot의 Master 버스를 거치지 않는다.
+		_html_bgm_set_volume(clampf(master * Save.volume_bgm(), 0.0, 1.0))
 
 
 func _set_bus_linear(bus: String, linear: float) -> void:
@@ -449,9 +453,9 @@ func _play_native_track(track: String) -> void:
 
 
 func play(id: String, pitch := 1.0, gap_ms := 40) -> void:
-	if Save.sfx_muted() or not _streams.has(id) or _players.is_empty():
+	if _master_volume() <= 0.001 or Save.volume_sfx() <= 0.001:
 		return
-	if Save.volume_master() <= 0.001 or Save.volume_sfx() <= 0.001:
+	if not _streams.has(id) or _players.is_empty():
 		return
 	if OS.has_feature("web") and not _web_unlocked:
 		return
@@ -459,12 +463,6 @@ func play(id: String, pitch := 1.0, gap_ms := 40) -> void:
 	if now - int(_last_ms.get(id, -99999)) < gap_ms:
 		return
 	_last_ms[id] = now
-	_play_now(id, pitch)
-
-
-func _play_now(id: String, pitch: float) -> void:
-	if not _streams.has(id) or _players.is_empty():
-		return
 	var p: AudioStreamPlayer = _players[_cursor]
 	_cursor = (_cursor + 1) % _players.size()
 	p.stream = _streams[id]
@@ -474,19 +472,16 @@ func _play_now(id: String, pitch: float) -> void:
 	p.play()
 
 
-func play_bgm(id: String = "lobby", force := false) -> void:
+func play_bgm(id: String = "lobby") -> void:
 	if id == "office":
 		id = "lobby"
 	_pending_bgm = id
+	# 음소거 중에도 현재 화면의 곡을 유지해 소리를 켜면 바로 이어진다.
 	if OS.has_feature("web"):
-		if not force and not _web_unlocked:
+		if not _web_unlocked:
 			_alog("play_bgm(%s) deferred (html5)" % id)
 			return
-		if Save.volume_master() <= 0.001 or Save.volume_bgm() <= 0.001:
-			_alog("play_bgm(%s) volume blocked" % id)
-			_html_bgm_stop()
-			return
-		if not force and _bgm_id == id:
+		if _bgm_id == id:
 			return
 		_bgm_id = id
 		_html_bgm_play(id, id in BGM_LOOP_IDS)
@@ -501,8 +496,6 @@ func play_bgm(id: String = "lobby", force := false) -> void:
 			start_track = "lobby"
 		else:
 			return
-	if Save.volume_master() <= 0.001 or Save.volume_bgm() <= 0.001:
-		return
 	if _bgm_id == id and _bgm.playing:
 		return
 	_bgm_id = id
@@ -518,6 +511,9 @@ func play_stage_bgm(stage_id: int) -> void:
 
 
 func play_sting(id: String) -> void:
+	if _master_volume() <= 0.001 or Save.volume_bgm() <= 0.001:
+		stop_bgm()
+		return
 	_pending_bgm = ""
 	if OS.has_feature("web"):
 		if not _web_unlocked:

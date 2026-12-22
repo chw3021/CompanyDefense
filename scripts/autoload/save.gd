@@ -917,19 +917,19 @@ func parse_desk_cell(key: String) -> Vector2i:
 	return Vector2i(int(parts[0]), int(parts[1]))
 
 
-func sfx_muted() -> bool:
+func audio_muted() -> bool:
 	return bool(settings.get_value("audio", "muted", false))
 
 
-func set_sfx_muted(on: bool) -> void:
+func set_audio_muted(on: bool) -> void:
 	settings.set_value("audio", "muted", on)
 	settings.save(SETTINGS_PATH)
 	Audio.apply_volumes()
 
 
-func toggle_sfx_muted() -> bool:
-	set_sfx_muted(not sfx_muted())
-	return sfx_muted()
+func toggle_audio_muted() -> bool:
+	set_audio_muted(not audio_muted())
+	return audio_muted()
 
 
 ## 고용 팀 필터 ("" = 랜덤 전체). 지정 시 비용 할증

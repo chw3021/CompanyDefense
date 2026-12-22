@@ -865,15 +865,16 @@ func _open_settings() -> void:
 		lite_refresh.call()
 		UI.toast("저사양 프리셋을 적용했습니다.", UI.GOLD))
 	v.add_child(low_btn)
+	v.add_child(UI.wrap_label("저사양: 이펙트 끄기 + 투사체 히트 생략 + 데미지 숫자 합치기 강화", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	var mute_btn := UI.button("", UI.PRIMARY)
 	mute_btn.custom_minimum_size.y = 72
-	var mute_refresh := func(): mute_btn.text = "효과음: %s" % ("끔" if Save.sfx_muted() else "켬")
+	var mute_refresh := func(): mute_btn.text = "전체 소리: %s" % ("끔" if Save.audio_muted() else "켬")
 	mute_btn.pressed.connect(func():
-		Save.toggle_sfx_muted()
+		Save.toggle_audio_muted()
 		mute_refresh.call())
 	mute_refresh.call()
 	v.add_child(mute_btn)
-	v.add_child(UI.wrap_label("저사양: 이펙트 끄기 + 투사체 히트 생략 + 데미지 숫자 합치기 강화", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	v.add_child(UI.wrap_label("전체 소리를 끄면 배경음과 효과음이 모두 꺼집니다. 다시 켜면 아래 볼륨이 적용됩니다.", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	for item in [
 		["전체 볼륨", Save.volume_master, Save.set_volume_master],
 		["BGM", Save.volume_bgm, Save.set_volume_bgm],
@@ -881,6 +882,7 @@ func _open_settings() -> void:
 	]:
 		var vol_label := UI.label("", 26)
 		var vol_slider := HSlider.new()
+		vol_slider.scrollable = false
 		vol_slider.min_value = 0.0
 		vol_slider.max_value = 1.0
 		vol_slider.step = 0.05
@@ -894,7 +896,6 @@ func _open_settings() -> void:
 		vol_refresh.call(vol_slider.value)
 		v.add_child(vol_label)
 		v.add_child(vol_slider)
-	v.add_child(UI.wrap_label("BGM/효과음 볼륨입니다. 음소거 시 효과음만 꺼지고 BGM은 볼륨 슬라이더를 따릅니다.", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	v.add_child(UI.wrap_label("컴퍼니 디펜스 v2.0\n데이터는 이 기기에 저장되며, 내 정보에서 구글 계정을 연동하면 클라우드에도 저장됩니다.\n\n사무실 이미지: pikisuperstar / Freepik\n글꼴: Jua (SIL OFL)", 24))
 	UI.modal("설정", UI.bind_modal_scroll(UI.scroll(v), 560, 640), [["닫기", UI.CARD_HI]], self)
 

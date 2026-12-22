@@ -762,7 +762,7 @@ func _refresh_hud() -> void:
 	_fx_button.text = ""
 	_fx_button.icon = UI.fx_icon()
 	_mute_button.text = ""
-	_mute_button.icon = UI.mute_icon(Save.sfx_muted())
+	_mute_button.icon = UI.mute_icon(Save.audio_muted())
 	var can_start := battle.can_start_wave()
 	if battle.resting or battle.paused:
 		_wave_button.disabled = false
@@ -987,7 +987,7 @@ func _toggle_fx() -> void:
 
 
 func _toggle_mute() -> void:
-	Save.toggle_sfx_muted()
+	Save.toggle_audio_muted()
 	_refresh_hud()
 
 

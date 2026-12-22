@@ -230,7 +230,7 @@ func fx_icon(quality: String = "") -> Texture2D:
 	return _hud_icons[kind]
 
 
-## 효과음 켜짐/꺼짐 아이콘
+## 전체 소리 켜짐/꺼짐 아이콘
 func mute_icon(muted: bool = false) -> Texture2D:
 	var kind := "mute2_on" if not muted else "mute2_off"
 	if _hud_icons.has(kind):
