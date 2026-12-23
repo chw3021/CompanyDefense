@@ -9,13 +9,14 @@ const FRAME := 128
 const EFFECT_FPS := 20.0
 const EFFECT_MAX_FRAMES := 25
 
-const DESK_TOP := Color("f0c48a")
-const DESK_SIDE := Color("c98a52")
-const DESK_LINE := Color("5b3a22")
-const LANE := Color("fff3d1")
-const LANE_TRIM := Color("ffd98a")
-const FLOW := Color(0.95, 0.6, 0.25, 0.55)
-const FLOOR := Color("e3f1ff")  # 스테이지 색조(def.tint)를 곱해 쓰는 바닥 타일 기본색
+# 층별 카펫, 이동 통로, 책상, 유리 파티션의 색상
+const FLOORS := [
+	["90b8cf", "e0f6ff", "f1d1a6", "51b8d7"],
+	["75b4a8", "dcf9e7", "f1cf99", "39b3a0"],
+	["ba8a73", "ffe1b4", "c98e66", "ffaf62"],
+	["303d66", "6874ae", "53648f", "9b99fa"],
+]
+const FLOW := Color(0.14, 0.29, 0.45, 0.38)
 
 var battle: Battle
 var skip_fx := false  # 웹에서 밀린 전투를 처리할 때 연출을 쌓지 않는다.
@@ -191,9 +192,11 @@ func _text(at: Vector2, text: String, size: int, color := Color.WHITE) -> void:
 func _draw() -> void:
 	ci = self
 	var c := battle.cell
-	# 밝은 바둑판 타일 바닥 (스테이지마다 색조가 다르다)
-	var tint: Color = battle.def.tint
-	var floor_a := (FLOOR * tint).lightened(0.12)
+	var palette: Array = FLOORS[battle.stage_id - 1]
+	var floor_a := Color(palette[0])
+	var lane := Color(palette[1])
+	var oak := Color(palette[2])
+	var trim_color := Color(palette[3])
 	var floor_b := floor_a.darkened(0.06)
 	for row in 10:
 		for col in 10:
@@ -202,7 +205,7 @@ func _draw() -> void:
 	for cell: Vector2i in _path_cells:
 		draw_rect(Rect2(cell.x * c, cell.y * c, c, c).grow(5), UI.OUTLINE)
 	for cell: Vector2i in _path_cells:
-		draw_rect(Rect2(cell.x * c, cell.y * c, c, c).grow(1), LANE_TRIM)
+		draw_rect(Rect2(cell.x * c, cell.y * c, c, c).grow(1), trim_color)
 	var trim := c * 0.1
 	for cell: Vector2i in _path_cells:
 		var r := Rect2(cell.x * c, cell.y * c, c, c)
@@ -211,17 +214,24 @@ func _draw() -> void:
 		var right := 0.0 if _path_cells.has(cell + Vector2i.RIGHT) else trim
 		var up := 0.0 if _path_cells.has(cell + Vector2i.UP) else trim
 		var down := 0.0 if _path_cells.has(cell + Vector2i.DOWN) else trim
-		draw_rect(Rect2(r.position.x + left, r.position.y + up, c - left - right, c - up - down), LANE)
-	# 책상: 그림자, 진한 외곽선, 옆면, 윗면, 반짝임 순서로 그려 말랑한 장난감처럼
-	var m := c * 0.1
+		draw_rect(Rect2(r.position.x + left, r.position.y + up, c - left - right, c - up - down), lane)
+	# 정적 레이어에 파티션, 모니터와 키보드, 의자를 한 번만 그린다.
 	for cell: Vector2i in battle.desk_cells:
-		var r := Rect2(cell.x * c + m, cell.y * c + m, c - m * 2, c - m * 2)
-		_rounded(Rect2(r.position + Vector2(0, c * 0.07), r.size), Color(0, 0, 0, 0.18), 12)
-		_rounded(r.grow(2), DESK_LINE, 13)
-		_rounded(r, DESK_SIDE, 11)
-		var top := Rect2(r.position, r.size - Vector2(0, c * 0.1))
-		_rounded(top, DESK_TOP, 11)
-		_rounded(Rect2(top.position + Vector2(c * 0.1, c * 0.07), Vector2(top.size.x * 0.45, c * 0.07)), Color(1, 1, 1, 0.45), 4)
+		var at := battle.cell_center(cell)
+		var desk := Rect2(at - Vector2(32, 29), Vector2(64, 49))
+		_rounded(desk.grow(1), floor_a.darkened(0.36), 7)
+		_rounded(desk, oak.darkened(0.24), 6)
+		_rounded(Rect2(desk.position, Vector2(64, 44)), oak, 6)
+		_rounded(Rect2(at + Vector2(-26, -27), Vector2(52, 4)), oak.lightened(0.38), 2)
+		var screen := Rect2(at + Vector2(-15, -23), Vector2(30, 17))
+		_rounded(screen, floor_a.darkened(0.28), 4)
+		_rounded(screen.grow(-3), lane.darkened(0.08), 2)
+		_rounded(Rect2(at + Vector2(-13, -2), Vector2(26, 6)), oak.lightened(0.55), 3)
+		_rounded(Rect2(at + Vector2(-16, 11), Vector2(32, 19)), floor_a.darkened(0.35), 8)
+		_rounded(Rect2(at + Vector2(-14, 12), Vector2(28, 13)), trim_color, 6)
+		if (cell.x * 3 + cell.y) % 5 == 0:
+			_disc(at + Vector2(23, -12), 6, Color("ffffff"))
+			_disc(at + Vector2(23, -12), 4, Color("996a4b"))
 	# 보스방: 붉은 카펫을 깐 회의실
 	if battle.has_boss_room:
 		var room := Rect2(battle.boss_cells[0].x * c, battle.boss_cells[0].y * c, 0, 0)
@@ -231,7 +241,7 @@ func _draw() -> void:
 		_rounded(room, Color("5a2430"), 14)
 		_rounded(room.grow(-c * 0.12), Color("7a3040"), 10)
 		_outline(room, Color(UI.DANGER, 0.7), 14, 3)
-		_text(room.get_center() + Vector2(0, c * 0.62), "보스방", int(c * 0.26), Color(1, 0.8, 0.8, 0.8))
+		_text(room.get_center() + Vector2(0, c * 0.62), "회의실", int(c * 0.30), Color(1, 0.8, 0.8, 0.8))
 
 
 # ------------------------------------------------------------------ 동적 레이어
@@ -269,9 +279,9 @@ func _draw_dynamic() -> void:
 ## 통로 위를 흐르는 작은 화살표로 적의 진행 방향을 보여 준다
 func _draw_flow() -> void:
 	var path := battle.path
-	var spacing := battle.cell * 0.9
+	var spacing := battle.cell * 1.45
 	var offset := fmod(Time.get_ticks_msec() / 1000.0 * battle.cell * 0.8, spacing)
-	var s := battle.cell * 0.12
+	var s := battle.cell * 0.14
 	# 고리 맵은 마지막 경유지에서 처음으로 돌아가는 구간까지 그린다
 	var segments := path.size() if battle.loop else path.size() - 1
 	for i in segments:
@@ -292,11 +302,11 @@ func _draw_flow() -> void:
 
 func _draw_marker(at: Vector2, color: Color, text: String) -> void:
 	var c := battle.cell
-	# 외곽선 두른 동글한 배지
-	_disc(at + Vector2(0, 3), c * 0.44, Color(0, 0, 0, 0.2))
-	_disc(at, c * 0.44, UI.OUTLINE)
-	_disc(at, c * 0.4, color)
-	_disc(at - Vector2(0, c * 0.12), c * 0.22, Color(1, 1, 1, 0.18))
+	var door := Rect2(at - Vector2(31, 31), Vector2(62, 62))
+	_rounded(door, UI.BG, 8)
+	_rounded(door.grow(-4), color.darkened(0.28), 6)
+	ci.draw_line(at - Vector2(0, 26), at + Vector2(0, 26), UI.BG, 2)
+	_rounded(Rect2(at - Vector2(13, 24), Vector2(26, 5)), color.lightened(0.45), 2)
 	_text(at, text, int(c * 0.28))
 
 
@@ -308,7 +318,7 @@ func _draw_merge_targets(src: Tower) -> void:
 			var r := Rect2(t.cell.x * c, t.cell.y * c, c, c).grow(-1)
 			_outline(r, Color(UI.GOLD, 0.6 + 0.4 * pulse), 12, 5)
 	# 이동 가능하면 빈 책상(청록) / 교환 대상 책상(보라) 표시
-	if src.can_reposition():
+	if _dragging and src.can_reposition():
 		for cell: Vector2i in battle.desk_cells:
 			var occ := battle.tower_at_cell(cell)
 			if occ == src:
@@ -489,7 +499,7 @@ func _draw_attack_motion(t: Tower, at: Vector2, progress: float) -> void:
 func _draw_enemy(e: Enemy) -> void:
 	var s := e.size
 	var p := e.pos + Vector2(0, e.bob_offset())
-	_ellipse(e.pos + Vector2(0, s * 0.42), s * 0.45, 0.3, Color(0, 0, 0, 0.3))
+	_ellipse(e.pos + Vector2(0, s * 0.42), s * 0.56, 0.36, Color(0.03, 0.08, 0.16, 0.52))
 	var mod := Color.WHITE
 	if e.slow_left > 0:
 		mod = mod.lerp(Color(0.5, 0.7, 1.0), 0.6)
@@ -535,7 +545,7 @@ func _draw_enemy_hud(e: Enemy) -> void:
 		ci.draw_arc(p, s * 0.62, 0, TAU, 40, Color(UI.DANGER, 0.7), 3, true)
 	# 체력바
 	var bar_w := maxf(s * 0.9, battle.cell * 0.5)
-	var bar := Rect2(p.x - bar_w / 2, p.y - h / 2 - 12, bar_w, 7)
+	var bar := Rect2(clampf(p.x - bar_w / 2, 2, map_size - bar_w - 2), maxf(3, p.y - h / 2 - 12), bar_w, 8)
 	_rounded(bar.grow(1), Color(0, 0, 0, 0.7), 4)
 	# 물리/마법 방어 차이가 크면 체력바 왼쪽에 잘 들어가는 피해 종류를 데미지 숫자와 같은 색으로 표시
 	var gap := e.pdef - e.mdef
@@ -977,7 +987,8 @@ func _on_tower_placed(t: Tower, promoted: bool) -> void:
 		_shake_screen(0.3)
 	else:
 		# 책상에 착지하며 먼지가 인다
-		_add_fx("ring", at, 0.35, c * 0.55, Color(1, 1, 1, 0.6))
+		_add_fx("ring", at, 0.35, c * 0.55, GameData.TEAM_COLORS[t.team])
+		_add_fx("paper", t.center(), 0.5, c * 0.24, Color.WHITE, Vector2(c * 0.3, -c), 0, 3)
 		for i in 6:
 			var dir := Vector2(randf_range(-1, 1), randf_range(-0.35, -0.05)).normalized()
 			_add_fx("spark", at, 0.4, c * 0.08, Color(0.85, 0.78, 0.65, 0.8), dir * c * 1.6)

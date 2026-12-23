@@ -10,13 +10,10 @@ var main
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 16)
-	var header := UI.hbox(12)
-	header.add_child(UI.label("스테이지 선택", 44, UI.TEXT))
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(spacer)
+	var header := UI.heading("오늘의 근무지")
 	var rank_btn := UI.button("무한 랭킹", UI.GOLD, func(): open_endless_ranking(main if main else self), 24)
-	rank_btn.custom_minimum_size = Vector2(150, 56)
+	rank_btn.custom_minimum_size = Vector2(190, 70)
+	UI.decorate(rank_btn, "cup", 38)
 	header.add_child(rank_btn)
 	add_child(header)
 	var run := EndlessRun.read()
@@ -24,17 +21,17 @@ func _ready() -> void:
 		var resume := UI.button("무한 야근 이어하기  (%d라운드)" % (run.wave_index + 1), UI.SUCCESS, _resume_run, 28)
 		resume.custom_minimum_size.y = 76
 		add_child(resume)
-	var list := UI.vbox(16)
+	var list := UI.vbox(14)
 	add_child(UI.scroll(list))
 	for id in range(1, StageDefs.COUNT + 1):
 		list.add_child(_stage_card(id))
-	add_child(_mascots())
+	list.add_child(_mascots())
 
 
 ## 화면 아래에서 통통 튀는 팀별 신입 사원 셋 + 말풍선
 func _mascots() -> Control:
 	var box := Control.new()
-	box.custom_minimum_size.y = 190
+	box.custom_minimum_size.y = 168
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bubble := UI.panel(Color("ffffff"), 24, 12)
 	var say := UI.label(["오늘도 칼퇴 가능?", "야근은 싫어요!", "사무기기를 막아라!"].pick_random(), 24, UI.OUTLINE, HORIZONTAL_ALIGNMENT_CENTER)
@@ -51,7 +48,7 @@ func _mascots() -> Control:
 	box.add_child(row)
 	for i in GameData.TEAMS.size():
 		var data: Dictionary = GameData.towers["tower_%s1" % GameData.TEAMS[i]]
-		var pic := UI.icon(GameData.asset(data.towerSpritePath), 120)
+		var pic := UI.icon(GameData.asset(data.towerSpritePath), 106)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(pic)
 		# 서로 엇갈려 통통 튄다
@@ -69,60 +66,59 @@ func _stage_card(id: int) -> Control:
 	var s: Dictionary = StageDefs.STAGES[id]
 	var unlocked := Save.is_stage_unlocked(id)
 	var cleared: bool = id <= Save.user.max_cleared
-	var parts := UI.card_button(UI.CARD, func(): _open_stage(id))
+	var featured := id == mini(Save.user.max_cleared + 1, StageDefs.COUNT)
+	var bg := UI.CARD.lerp(UI.PRIMARY, 0.28) if featured else UI.CARD
+	var parts := UI.card_button(bg, _open_stage.bind(id))
 	var b: Button = parts[0]
 	var v: VBoxContainer = parts[1]
 	b.disabled = not unlocked
-	b.custom_minimum_size.y = 170
-
-	var row := UI.hbox(18)
+	var extra := clampf((get_viewport_rect().size.y - 1280) * 0.25, 0, 88)
+	if featured:
+		v.add_child(UI.office(id - 1, 150 + extra))
+	var row := UI.hbox(16)
 	v.add_child(row)
-	# 스테이지 번호 원: 난이도 색 + 진한 외곽선
-	var badge := UI.label(str(id), 52, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	badge.custom_minimum_size = Vector2(100, 100)
-	var badge_box := UI.card_box(DIFFICULTY_COLORS[s.difficulty] if unlocked else UI.LINE, 50, 0)
-	badge.add_theme_stylebox_override("normal", badge_box)
-	row.add_child(badge)
-
-	var text := UI.vbox(6)
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text.alignment = BoxContainer.ALIGNMENT_CENTER
-	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var name_l := UI.label(s.name, 36, UI.TEXT if unlocked else UI.MUTED)
-	name_l.clip_text = true
-	name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	text.add_child(name_l)
-	var chips := HFlowContainer.new()
-	chips.add_theme_constant_override("h_separation", 8)
-	chips.add_theme_constant_override("v_separation", 6)
-	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not featured:
+		var thumbnail := UI.office(id - 1, 108 + extra)
+		thumbnail.custom_minimum_size.x = 154
+		if not unlocked:
+			thumbnail.modulate = Color(0.72, 0.78, 0.9)
+		row.add_child(thumbnail)
+	var desc := UI.vbox(5)
+	desc.alignment = BoxContainer.ALIGNMENT_CENTER
+	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(desc)
+	var title := UI.label("%02d   %s" % [id, s.name], 36 if featured else 31, UI.TEXT if unlocked else UI.MUTED)
+	desc.add_child(title)
+	var chips := UI.hbox(7)
+	desc.add_child(chips)
 	chips.add_child(_chip(s.difficulty, DIFFICULTY_COLORS[s.difficulty]))
-	var endless := StageDefs.is_endless(id)
-	chips.add_child(_chip("라운드 무한" if endless else "웨이브 %d" % s.waves.size(), UI.LINE))
-	if cleared and not endless:
-		chips.add_child(_chip("클리어", UI.SUCCESS))
-	text.add_child(chips)
+	chips.add_child(_chip("무한 라운드" if StageDefs.is_endless(id) else "웨이브 %d" % s.waves.size(), UI.PANEL))
+	if cleared and not StageDefs.is_endless(id):
+		chips.add_child(_chip("완료", UI.SUCCESS))
+	var detail := "첫 완료 보상  /  골드 %d  /  시간 2" % (300 * id)
 	if not unlocked:
-		text.add_child(UI.label("이전 스테이지를 클리어하면 열립니다", 24, UI.MUTED))
-	elif endless:
-		var best_round: int = Save.user.get("round_best", 0)
-		text.add_child(UI.label("최고 기록 라운드 %d" % best_round if best_round > 0 else "적 100마리가 모이기 전에 버텨 보세요!", 24, UI.GOLD))
-	else:
-		var best = Save.user.best_scores.get(str(id))
-		if best != null:
-			text.add_child(UI.label("최고 점수 %d" % best, 24, UI.GOLD))
-	row.add_child(text)
+		detail = "%s 완료 후 개방" % StageDefs.STAGES[id - 1].name
+	elif StageDefs.is_endless(id):
+		detail = "최고 %d라운드  /  적 100마리 누적 시 종료" % Save.user.round_best
+	elif cleared:
+		detail = "최고 점수 %d" % Save.user.best_scores.get(str(id), 0)
+	desc.add_child(UI.label(detail, 23, UI.GOLD if unlocked else UI.MUTED))
 	if unlocked:
-		# 초록 동그라미 재생 버튼
-		var play := PanelContainer.new()
-		play.add_theme_stylebox_override("panel", UI.card_box(UI.SUCCESS, 34, 12))
-		play.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var play := UI.panel(UI.SUCCESS if featured else UI.CARD_HI, 32, 14)
 		play.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var ic := UI.icon_texture(UI.play_icon(), 36)
-		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		play.add_child(ic)
+		play.add_child(UI.icon_texture(UI.play_icon(), 38))
 		row.add_child(play)
+	else:
+		row.add_child(UI.icon_texture(UI.symbol("lock"), 52))
+	_ignore_card_art(b)
 	return b
+
+
+func _ignore_card_art(node: Node) -> void:
+	for child in node.get_children():
+		if child is Control:
+			child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ignore_card_art(child)
 
 
 func _open_stage(id: int) -> void:
@@ -154,18 +150,29 @@ func _resume_run() -> void:
 
 func _open_new_stage(id: int) -> void:
 	var body := UI.vbox(12)
+	body.add_child(UI.office(id - 1, 145))
 	if StageDefs.is_endless(id):
+		body.add_child(UI.wrap_label("적이 100마리 모이기 전에 처치하세요.", 26, UI.GOLD))
 		body.add_child(UI.endless_rest_option())
-	body.add_child(UI.label("입장 전에 시작 코인을 받을 수 있습니다.\n(전투가 시작된 뒤에는 광고가 나오지 않습니다)", 24, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	body.add_child(UI.label("광고 보상: 시작 코인 +%d" % Save.START_COIN_AD_BONUS, 28, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
-	var buttons := [
-		["취소", UI.CARD_HI],
-		["바로 시작", UI.PRIMARY, func():
-			UI.go("res://scenes/stage.tscn", func(scene): scene.stage_id = id)],
-		["광고 후 시작", UI.SUCCESS, func():
-			_start_with_coin_ad(id)],
-	]
-	UI.modal(StageDefs.STAGES[id].name, body, buttons, main)
+	else:
+		var def: Dictionary = StageDefs.STAGES[id]
+		body.add_child(UI.wrap_label("%s  /  웨이브 %d  /  시작 코인 %d" % [def.difficulty, def.waves.size(), int(def.start_coins) + GameData.start_coin_bonus(Save.user)], 26, UI.GOLD))
+		if id > Save.user.max_cleared:
+			body.add_child(UI.wrap_label("첫 완료 시 골드 %d와 시간 2를 메일로 지급합니다." % (300 * id), 23))
+	var ctx := {}
+	var start := UI.button("바로 시작", UI.PRIMARY, func():
+		UI.close_modal(ctx.modal)
+		UI.go("res://scenes/stage.tscn", func(scene): scene.stage_id = id), 34)
+	start.custom_minimum_size.y = 94
+	body.add_child(start)
+	var ad := UI.button("광고 보고 시작  /  코인 +%d" % Save.START_COIN_AD_BONUS, UI.PURPLE, func():
+		UI.close_modal(ctx.modal)
+		_start_with_coin_ad(id), 26)
+	UI.decorate(ad, "ad")
+	ad.custom_minimum_size.y = 76
+	body.add_child(ad)
+	var buttons := [["취소", UI.CARD_HI]]
+	ctx.modal = UI.modal(StageDefs.STAGES[id].name, body, buttons, main)
 
 
 ## 무한 야근 클라우드 랭킹 모달 (로비·게임오버에서 공통 사용)
@@ -230,7 +237,7 @@ func _start_with_coin_ad(id: int) -> void:
 
 
 func _chip(text: String, color: Color) -> Label:
-	var l := UI.label(text, 22, UI.TEXT)
+	var l := UI.label(text, 22, UI.OUTLINE if color.get_luminance() > 0.32 else UI.TEXT)
 	var sb := UI.box(color, 14, 0)
 	sb.border_color = UI.OUTLINE
 	sb.set_border_width_all(2)

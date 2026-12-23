@@ -38,8 +38,16 @@ var _upgrade_labels := {}
 var _upgrade_costs := {}
 var _card_widgets := {}
 var _pause_modal: Control
-var _setup_bar: PanelContainer  # 일시정지/정비 중 맵 위 중앙 모달 바
+var _setup_bar: PanelContainer
 var _setup_label: Label
+var _status: Label
+var _guide: Label
+var _notice_timer: Timer
+var _progress: ProgressBar
+var _boss: Enemy
+var _boss_hp: ProgressBar
+var _encounters := {}
+var _office: TextureRect
 var _last_life := 0
 var _revive_from_give_up := false
 var _web_background: JavaScriptObject
@@ -67,6 +75,9 @@ func _ready() -> void:
 	_build()
 	battle.hud_changed.connect(_refresh_hud)
 	battle.message.connect(_show_message)
+	battle.enemy_spawned.connect(_remember_enemy)
+	for enemy: Enemy in battle.enemies:
+		_remember_enemy(enemy)
 	battle.floating.connect(_show_floating)
 	battle.tower_selected.connect(_on_tower_selected)
 	battle.game_over.connect(_on_game_over)
@@ -137,6 +148,13 @@ func _on_web_timer(_args: Array) -> void:
 	if now - _web_last_usec > 200000:
 		_advance_web_clock(now)
 		_autosave()
+	if _boss != null:
+		_boss_hp.value = _boss.hp / maxf(1.0, _boss.max_hp)
+		if _boss.dead or not battle.enemies.has(_boss):
+			_boss = null
+			_boss_hp.visible = false
+			_notice_timer.stop()
+			_refresh_tip()
 
 
 ## 숨겨진 탭의 타이머까지 멈췄다면 복귀 후 여러 프레임에 나눠 따라잡는다.
@@ -217,10 +235,13 @@ func _build() -> void:
 	root.clip_contents = true
 	add_child(root)
 	root.add_child(_build_hud())
+	_progress = _meter(UI.SUCCESS)
+	root.add_child(_progress)
 
 	_map_area = Control.new()
 	_map_area.custom_minimum_size = Vector2(MAP_CELL * 10, MAP_CELL * 10)
 	_map_area.clip_contents = true
+	_map_area.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	root.add_child(_map_area)
 	view = BattleView.new()
 	_map_area.add_child(view)
@@ -232,9 +253,31 @@ func _build() -> void:
 	_float_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_map_area.add_child(_float_layer)
 
+	_status = UI.wrap_label("", 24, UI.GOLD)
+	_status.custom_minimum_size.y = 64
+	_status.add_theme_stylebox_override("normal", UI.box(UI.BG, 0, 4))
+	root.add_child(_status)
+	_notice_timer = Timer.new()
+	_notice_timer.one_shot = true
+	_notice_timer.timeout.connect(_refresh_tip)
+	add_child(_notice_timer)
+	_boss_hp = _meter(UI.DANGER)
+	_boss_hp.visible = false
+	root.add_child(_boss_hp)
 	root.add_child(_build_panel())
-	# 정비 바는 root VBox 밖 오버레이 (레이아웃 밀림 방지)
 	_build_setup_overlay()
+	resized.connect(_fit_upgrades)
+
+
+func _meter(color: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.custom_minimum_size.y = 7
+	bar.max_value = 1.0
+	bar.step = 0.001
+	bar.add_theme_stylebox_override("background", UI.box(UI.BG, 0, 0))
+	bar.add_theme_stylebox_override("fill", UI.box(color, 0, 0))
+	return bar
 
 
 func _safe_top() -> float:
@@ -255,11 +298,11 @@ func _build_hud() -> Control:
 	margin.add_theme_constant_override("margin_top", 10 + int(_safe_top()))
 	margin.add_theme_constant_override("margin_bottom", 8)
 	hud.add_child(margin)
-	var row := UI.hbox(6)
+	var row := UI.hbox(5)
 	margin.add_child(row)
 
 	# 고리 맵은 목숨 대신 필드에 있는 적 수 (n/100)
-	row.add_child(UI.icon("res://assets/enemy/printer.png", 28) if battle.loop else UI.icon("res://assets/icons/heart.svg", 26))
+	row.add_child(UI.icon("res://assets/enemy/printer.png", 28) if battle.loop else UI.icon("res://assets/ui/heart.svg", 26))
 	_life_label = UI.label("", 26)
 	_life_label.custom_minimum_size.x = 72 if battle.loop else 36
 	_life_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -272,34 +315,40 @@ func _build_hud() -> Control:
 	coin_pill.clip_contents = false
 	var coin_row := UI.hbox(4)
 	coin_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	coin_row.add_child(UI.icon("res://assets/icons/money.svg", 26))
+	coin_row.add_child(UI.icon("res://assets/ui/cash.svg", 26))
 	_coin_label = UI.label("0", 26, UI.GOLD)
 	_coin_label.clip_text = false
 	_coin_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	coin_row.add_child(_coin_label)
 	coin_pill.add_child(coin_row)
 	row.add_child(coin_pill)
-	_wave_label = UI.label("", 20)
+	_wave_label = UI.label("", 23, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	_wave_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_wave_label.custom_minimum_size.x = 100
 	_wave_label.clip_text = true
 	_wave_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_wave_label)
 
-	var pause := UI.button("II", UI.CARD_HI, _toggle_pause, 20)
-	pause.custom_minimum_size = Vector2(44, 44)
+	var pause := UI.button("", UI.CARD, _toggle_pause, 20)
+	UI.decorate(pause, "pause", 36)
+	pause.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause.tooltip_text = "일시정지 / 계속하기"
+	pause.custom_minimum_size = Vector2(76, 76)
 	UI.recolor_compact(pause, UI.CARD_HI, 4)
 	row.add_child(pause)
-	_speed_button = UI.button("", UI.CARD_HI, _toggle_speed, 18)
-	_speed_button.custom_minimum_size = Vector2(44, 44)
+	_speed_button = UI.button("", UI.CARD_HI, _toggle_speed, 26)
+	_speed_button.custom_minimum_size = Vector2(76, 76)
 	UI.recolor_compact(_speed_button, UI.CARD_HI, 4)
 	row.add_child(_speed_button)
 	_fx_button = UI.button("", UI.CARD_HI, _toggle_fx, 14)
 	_mute_button = UI.button("", UI.CARD_HI, _toggle_mute, 14)
+	_speed_button.tooltip_text = "배속"
+	_fx_button.tooltip_text = "이펙트"
+	_mute_button.tooltip_text = "전체 소리"
 	for b in [_fx_button, _mute_button]:
-		b.custom_minimum_size = Vector2(44, 44)
+		b.custom_minimum_size = Vector2(76, 76)
 		b.expand_icon = true
-		b.add_theme_constant_override("icon_max_width", 30)
+		b.add_theme_constant_override("icon_max_width", 46)
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -327,26 +376,31 @@ func _build_panel() -> Control:
 	_info_slot.clip_contents = true
 	col.add_child(_info_slot)
 	# 직원을 고르지 않았을 때의 카드: 팀별 인원, 안내 한 줄, 도구 버튼 (자세한 설명은 '도움' 과 '설정' 창)
-	_hint_card = UI.panel(UI.CARD, 20, 12)
+	_hint_card = UI.panel(UI.CARD, 20, 9)
 	_hint_card.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hint = UI.vbox(10)
+	_hint = UI.vbox(8)
 	_hint.alignment = BoxContainer.ALIGNMENT_CENTER
 	_hint_card.add_child(_hint)
+	_office = UI.office(stage_id - 1, 0)
+	_office.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hint.add_child(_office)
 	var counts := UI.hbox(8)
 	for team in GameData.TEAMS:
-		var chip := UI.panel(GameData.TEAM_COLORS[team].darkened(0.1), 16, 8)
+		var chip := UI.panel(UI.PANEL, 12, 6)
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var l := UI.label("", 24, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+		var l := UI.label("", 24, GameData.TEAM_COLORS[team].lightened(0.36), HORIZONTAL_ALIGNMENT_CENTER)
 		chip.add_child(l)
 		_team_counts[team] = l
 		counts.add_child(chip)
 	_hint.add_child(counts)
-	_hint.add_child(UI.label("같은 직원끼리 끌어다 놓으면 승진!  직원을 누르면 정보", 20, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	_guide = UI.label("", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_hint.add_child(_guide)
 	var tools := UI.hbox(8)
 	_merge_button = UI.button("", UI.SUCCESS, _on_merge_pressed, 22)
 	_recipe_button = UI.button("신화표", UI.PURPLE, _on_recipe_pressed, 22)
 	var settings := UI.button("설정", UI.CARD_HI, _open_battle_settings, 22)
-	var help := UI.button("도움", UI.CARD_HI, _open_help, 22)
+	var help := UI.button("도움말", UI.CARD_HI, _open_help, 22)
+	UI.decorate(_merge_button, "promote", 32)
 	for pair in [[_merge_button, UI.SUCCESS, 1.5], [_recipe_button, UI.PURPLE, 1.0], [settings, UI.CARD_HI, 0.85], [help, UI.CARD_HI, 0.85]]:
 		var b: Button = pair[0]
 		b.custom_minimum_size = Vector2(0, 64)
@@ -357,9 +411,11 @@ func _build_panel() -> Control:
 		tools.add_child(b)
 	_hint.add_child(tools)
 	_info_slot.add_child(_hint_card)
+	_info_slot.resized.connect(func(): _office.visible = _info_slot.size.y > 270)
 	_card = _build_tower_card()
 	_card.visible = false
-	col.add_child(_card)
+	_info_slot.add_child(_card)
+	_card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	# 팀 업그레이드
 	_upgrades = UI.hbox(8)
@@ -369,94 +425,79 @@ func _build_panel() -> Control:
 
 	# 팀 필터 | 큰 고용 버튼 | 웨이브 - 고용이 가운데에서 가장 크게 보이도록
 	var actions := UI.hbox(8)
-	# 왼쪽 세로 줄: 팀 필터(전체/인사/개발/영업) + 유물 뽑기(보스를 잡아 유물이 있을 때만)
-	var side := UI.vbox(6)
+	# 유물 수가 달라져도 고용 대상과 고용 버튼은 같은 위치를 유지한다.
+	var side := UI.hbox(6)
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	side.size_flags_stretch_ratio = 0.7
+	side.size_flags_stretch_ratio = 0.73
 	_hire_team_button = UI.button("전체", UI.CARD_HI, func():
 		Save.cycle_hire_team()
 		_refresh_hud(), 22)
-	_hire_team_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hire_team_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hire_team_button.custom_minimum_size = Vector2(0, 48)
 	UI.recolor_compact(_hire_team_button, UI.CARD_HI, 6)
 	side.add_child(_hire_team_button)
 	_relic_button = UI.button("유물", UI.PURPLE, _open_relic_picker, 18)
-	_relic_button.icon = load("res://assets/icons/relic.svg")
+	_relic_button.icon = UI.symbol("relic")
 	_relic_button.expand_icon = true
 	_relic_button.add_theme_constant_override("icon_max_width", 24)
 	_relic_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_relic_button.custom_minimum_size = Vector2(0, 48)
+	_relic_button.custom_minimum_size = Vector2(100, 72)
+	_relic_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_relic_button.size_flags_stretch_ratio = 0.58
 	UI.recolor_compact(_relic_button, UI.PURPLE, 6)
-	side.add_child(_relic_button)
 	actions.add_child(side)
+	actions.add_child(_relic_button)
 
 	_hire_button = UI.hold_button("고용", UI.SUCCESS, battle.hire, 34)
-	_hire_button.icon = load("res://assets/icons/work.png")
+	_hire_button.icon = UI.symbol("hire")
+	_hire_button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_hire_button.expand_icon = true
 	_hire_button.add_theme_constant_override("icon_max_width", 48)
-	_hire_button.custom_minimum_size = Vector2(0, 108)
+	_hire_button.custom_minimum_size = Vector2(0, 96)
 	_hire_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hire_button.size_flags_stretch_ratio = 1.5
 	UI.recolor_compact(_hire_button, UI.SUCCESS, 8)
 	actions.add_child(_hire_button)
 
-	_wave_button = UI.button("야근 시작", UI.DANGER, _on_wave_pressed, 24)
+	_wave_button = UI.button("야근 시작", UI.PRIMARY, _on_wave_pressed, 26)
 	_wave_button.icon = UI.play_icon()
-	_wave_button.custom_minimum_size = Vector2(0, 108)
+	_wave_button.custom_minimum_size = Vector2(0, 96)
 	_wave_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wave_button.size_flags_stretch_ratio = 1.1
 	_wave_button.expand_icon = true
 	_wave_button.add_theme_constant_override("icon_max_width", 26)
 	_wave_button.clip_text = true
-	UI.recolor_compact(_wave_button, UI.DANGER, 8)
+	UI.recolor_compact(_wave_button, UI.PRIMARY, 8)
 	actions.add_child(_wave_button)
 	col.add_child(actions)
-	# 정비/일시정지 바는 패널 VBox에 넣지 않는다 (넣으면 맵/버튼이 위로 밀린다)
 	return panel
 
 
-## 정비/일시정지 오버레이: 레이아웃을 밀지 않고 화면 중앙에 얹는다
+## 정비 중에는 상태 줄 대신 같은 위치에 조작부를 표시한다.
 func _build_setup_overlay() -> void:
-	var overlay := Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(overlay)
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.add_child(center)
-	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 16)
-	pad.add_theme_constant_override("margin_right", 16)
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pad.custom_minimum_size = Vector2(320, 0)
-	center.add_child(pad)
-	_setup_bar = UI.panel(UI.CARD, 12, 10)
+	_setup_bar = UI.panel(UI.PANEL, 0, 4)
 	_setup_bar.visible = false
-	_setup_bar.custom_minimum_size = Vector2(300, 0)
-	pad.add_child(_setup_bar)
-	var setup_col := UI.vbox(6)
+	_status.add_sibling(_setup_bar)
+	var setup_col := UI.hbox(6)
 	_setup_bar.add_child(setup_col)
-	_setup_label = UI.label("", 24, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	_setup_label.clip_text = true
+	_setup_label = UI.wrap_label("", 22, UI.GOLD)
 	setup_col.add_child(_setup_label)
-	setup_col.add_child(UI.label("고용/승진/이동으로 정비 후, 상단 II 또는 계속하기로 진행", 18, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var setup_row := UI.hbox(8)
-	setup_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	setup_row.size_flags_horizontal = Control.SIZE_SHRINK_END
 	setup_col.add_child(setup_row)
 	var rest_coin := UI.button("운영비", UI.GOLD, _buy_rest_coin, 20)
 	rest_coin.name = "RestCoinBtn"
-	rest_coin.custom_minimum_size = Vector2(0, 56)
+	rest_coin.custom_minimum_size = Vector2(0, 64)
 	rest_coin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UI.recolor_compact(rest_coin, UI.GOLD, 8)
 	setup_row.add_child(rest_coin)
 	if battle.endless:
 		var leave := UI.button("저장 후 나가기", UI.PRIMARY, _save_and_leave, 20)
-		leave.custom_minimum_size = Vector2(150, 56)
+		leave.custom_minimum_size = Vector2(164, 64)
 		UI.recolor_compact(leave, UI.PRIMARY, 8)
 		setup_row.add_child(leave)
 	var give_up := UI.button("포기", UI.DANGER, _confirm_give_up, 22)
-	give_up.custom_minimum_size = Vector2(0, 56)
+	give_up.custom_minimum_size = Vector2(98, 64)
 	give_up.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	give_up.size_flags_stretch_ratio = 0.7
 	UI.recolor_compact(give_up, UI.DANGER, 8)
@@ -484,39 +525,51 @@ func _on_merge_pressed() -> void:
 ## 전투 설정: 자동 승진 범위/팀, 공격 우선순위, 선호 배치 (전투 화면 아래 버튼을 줄이려고 한 창에 모았다)
 func _open_battle_settings() -> void:
 	var v := UI.vbox(12)
-	var add_cycle := func(fmt: Callable, on_press: Callable) -> void:
-		var b := UI.button("", UI.PRIMARY, Callable(), 26)
-		b.custom_minimum_size.y = 68
-		b.text = fmt.call()
-		b.pressed.connect(func():
-			on_press.call()
-			b.text = fmt.call()
-			_refresh_hud())
-		v.add_child(b)
-
 	if battle.loop:
 		v.add_child(UI.endless_rest_option())
-	v.add_child(UI.label("자동 승진", 26, UI.GOLD))
-	add_cycle.call(func(): return "승진 범위: 1~%d성" % Save.merge_auto_grade(), Save.cycle_merge_auto_grade)
-	add_cycle.call(func(): return "팀 필터: %s" % Save.merge_auto_team_label(), Save.cycle_merge_auto_team)
+	v.add_child(UI.label("자동 승진  /  대상 등급과 팀", 26, UI.GOLD))
+	var grades := ["1성"]
+	for grade in range(2, GameData.MAX_GRADE):
+		grades.append("1~%d성" % grade)
+	v.add_child(UI.choices(grades, Save.merge_auto_grade() - 1, func(i):
+		Save.set_merge_auto_grade(i + 1)
+		_refresh_hud()))
+	var teams := [""] + GameData.TEAMS
+	v.add_child(UI.choices(teams.map(Save.merge_auto_team_label), teams.find(Save.merge_auto_team()), func(i):
+		Save.set_merge_auto_team(teams[i])
+		_refresh_hud()))
 
 	v.add_child(UI.label("공격 우선순위", 26, UI.GOLD))
-	add_cycle.call(func(): return Save.target_mode_label(), func(): battle.target_mode = Save.cycle_target_mode())
+	v.add_child(UI.choices(Save.TARGET_MODES.map(Save.target_mode_label), Save.TARGET_MODES.find(Save.target_mode()), func(i):
+		Save.set_target_mode(Save.TARGET_MODES[i])
+		battle.target_mode = Save.target_mode()
+		_refresh_hud(), 3))
 
-	v.add_child(UI.label("선호 배치", 26, UI.GOLD))
-	v.add_child(UI.wrap_label("직원을 앉힌 뒤 저장하면, 다음 고용부터 그 자리에 먼저 앉습니다.", 20, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
-	add_cycle.call(func():
-		var n := Save.desk_prefs(battle.stage_id).size()
-		return "배치 슬롯 %d (%d자리)" % [Save.desk_pref_slot() + 1, n], Save.cycle_desk_pref_slot)
+	var slots := UI.label("", 26, UI.GOLD)
+	var update_count := func():
+		slots.text = "선호 배치  /  %d자리 저장됨" % Save.desk_prefs(battle.stage_id).size()
+	update_count.call()
+	v.add_child(slots)
+	v.add_child(UI.wrap_label("직원을 앉힌 뒤 저장하면 다음 고용부터 그 자리에 먼저 앉습니다.", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	var labels := []
+	for i in Save.DESK_SLOTS:
+		labels.append("슬롯 %d" % (i + 1))
+	v.add_child(UI.choices(labels, Save.desk_pref_slot(), func(i):
+		Save.set_desk_pref_slot(i)
+		update_count.call()))
 	var pref_row := UI.hbox(8)
-	var save_pref := UI.button("지금 배치 저장", UI.SUCCESS, func(): battle.save_desk_prefs_from_towers(), 22)
-	var clear_pref := UI.button("배치 삭제", UI.DANGER, func(): battle.clear_desk_prefs(), 22)
+	var save_pref := UI.button("지금 배치 저장", UI.SUCCESS, func():
+		battle.save_desk_prefs_from_towers()
+		update_count.call(), 22)
+	var clear_pref := UI.button("배치 삭제", UI.DANGER, func():
+		battle.clear_desk_prefs()
+		update_count.call(), 22)
 	for b in [save_pref, clear_pref]:
 		b.custom_minimum_size.y = 60
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pref_row.add_child(b)
 	v.add_child(pref_row)
-	var modal := UI.modal("전투 설정", UI.bind_modal_scroll(UI.scroll(v), 560.0, 560.0), [["닫기", UI.CARD_HI]], self)
+	var modal := UI.modal("전투 설정", UI.bind_modal_scroll(UI.scroll(v), 560.0, 780.0), [["닫기", UI.CARD_HI]], self)
 	if battle.loop:
 		# 정비 중에 껐다면 설정창을 닫을 때만 재개한다. 수동 일시정지는 유지한다.
 		modal.tree_exited.connect(func():
@@ -527,23 +580,18 @@ func _open_battle_settings() -> void:
 func _build_upgrade_card(team: String) -> Button:
 	var b := UI.hold_button("", UI.CARD, battle.upgrade_team.bind(team), 18)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.custom_minimum_size = Vector2(0, 96)
-	b.clip_contents = false
+	b.custom_minimum_size = Vector2(0, 78)
 	UI.recolor_compact(b, UI.CARD, 4)
-	var v := UI.vbox(2)
+	var v := UI.vbox(1)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
-	# PNG가 웹에서 SVG보다 브라우저마다 덜 깨진다
-	var ic := UI.icon("res://assets/icons/%sup_down.png" % team, 40)
-	ic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	v.add_child(ic)
-	var name_label := UI.label("", 18, GameData.TEAM_COLORS[team].lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 4)
+	var name_label := UI.label("", 24, GameData.TEAM_COLORS[team].lightened(0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	name_label.clip_text = true
 	v.add_child(name_label)
-	var cost := UI.coin_row("", 16)
+	var cost := UI.coin_row("", 22)
 	var coin_icon: TextureRect = cost.get_child(0)
-	coin_icon.texture = load("res://assets/icons/money.svg")
+	coin_icon.texture = UI.symbol("cash")
 	v.add_child(cost)
 	b.add_child(v)
 	_upgrade_labels[team] = name_label
@@ -553,10 +601,11 @@ func _build_upgrade_card(team: String) -> Button:
 
 func _build_tower_card() -> PanelContainer:
 	# 9:16 보다 넓은 화면은 아래 패널 높이가 고정이라, 전설(신화 조합 줄 포함) 카드가 업그레이드 줄 자리에 들어가도록 촘촘하게 둔다
-	var card := UI.panel(UI.CARD, 20, 12)
-	var v := UI.vbox(10)
+	var card := UI.panel(UI.CARD, 20, 7)
+	var v := UI.vbox(5)
 	card.add_child(v)
-	var top := UI.hbox(18)
+	var top := UI.hbox(12)
+	top.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(top)
 	var portrait_bg := UI.panel(Color("dbe8ff"), 16, 6)
 	portrait_bg.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -564,22 +613,30 @@ func _build_tower_card() -> PanelContainer:
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	portrait.custom_minimum_size = Vector2(96, 120)
+	portrait.custom_minimum_size = Vector2(106, 78)
+	portrait_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	portrait_bg.add_child(portrait)
 	portrait_bg.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			_open_skill_detail())
 	top.add_child(portrait_bg)
-	var text := UI.vbox(4)
+	var text := UI.vbox(1)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.alignment = BoxContainer.ALIGNMENT_CENTER
-	var name_label := UI.label("", 34)
+	var name_label := UI.label("", 29)
 	var grade_label := UI.label("", 22)
-	var stats := UI.label("", 24, UI.MUTED)
-	var skill := UI.label("", 24, Color("c9d4ff"))
-	skill.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for l in [name_label, grade_label, stats, skill]:
+	var stats := UI.label("", 22, UI.MUTED)
+	var skill := UI.label("", 22, UI.MUTED)
+	var identity := UI.hbox(12)
+	name_label.clip_text = true
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.add_child(name_label)
+	identity.add_child(grade_label)
+	text.add_child(identity)
+	for l in [stats, skill]:
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		text.add_child(l)
 	top.add_child(text)
 	var move_box := UI.vbox(2)
@@ -590,10 +647,14 @@ func _build_tower_card() -> PanelContainer:
 	move_box.add_child(move_title)
 	move_box.add_child(move_cd)
 	top.add_child(move_box)
+	var detail := UI.wrap_label("", 23, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+	detail.add_theme_stylebox_override("normal", UI.box(UI.PANEL, 14, 14))
+	detail.visible = false
+	v.add_child(detail)
 
 	var row := UI.hbox(12)
-	var sell := UI.button("", Color("a0604a"), _on_sell_pressed, 28)
-	var trade := UI.button("", Color("3b6ea5"), func():
+	var sell := UI.button("", Color("934252"), _on_sell_pressed, 28)
+	var trade := UI.button("", UI.PRIMARY, func():
 		if battle.selected:
 			battle.trade(battle.selected), 28)
 	for b in [sell, trade]:
@@ -601,9 +662,10 @@ func _build_tower_card() -> PanelContainer:
 		b.custom_minimum_size.y = 68
 		b.add_theme_constant_override("icon_max_width", 40)
 		row.add_child(b)
-	sell.icon = load("res://assets/icons/walk_out.svg")
-	trade.icon = load("res://assets/icons/negociation.svg")
-	sell.expand_icon = false
+	UI.decorate(sell, "leave", 34)
+	UI.decorate(trade, "trade", 34)
+	for button in [sell, trade]:
+		button.add_theme_font_size_override("font_size", 23)
 	var help := UI.button("?", UI.CARD_HI, _open_help, 28)
 	help.custom_minimum_size = Vector2(68, 68)
 	row.add_child(help)
@@ -611,6 +673,7 @@ func _build_tower_card() -> PanelContainer:
 	# 전설이면 신화 조합 재료와 각성 버튼
 	var mythic := UI.hbox(12)
 	var recipe := UI.label("", 22, UI.MUTED)
+	recipe.size_flags_stretch_ratio = 2.0
 	recipe.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	recipe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mythic.add_child(recipe)
@@ -624,30 +687,28 @@ func _build_tower_card() -> PanelContainer:
 	v.add_child(mythic)
 	_card_widgets = {"portrait": portrait, "name": name_label, "grade": grade_label, "stats": stats,
 			"skill": skill, "sell": sell, "trade": trade, "mythic": mythic, "recipe": recipe, "awaken": awaken,
-			"move_cd": move_cd}
+			"move_cd": move_cd, "detail": detail, "frame": portrait_bg}
 	return card
 
 
-## 신화 조합 상태 (선택한 전설 기준): 재료 이름 옆에 보유/없음
+## 선택 카드에는 진행 수를, 조합표에는 재료 이름과 보유 여부를 표시한다.
 func _fill_recipe(t: Tower) -> void:
 	var mythic := battle.mythic_for(t)
 	_card_widgets.mythic.visible = mythic != ""
 	if mythic == "":
 		return
 	var parts := battle.recipe_towers(t)
-	var names := []
-	var recipe: Array = GameData.MYTHICS[mythic].recipe
-	for i in recipe.size():
-		names.append("%s %s" % [GameData.towers[recipe[i]].towerName, "(보유)" if parts[i] != null else "(없음)"])
 	var unlocked := battle.mythic_unlocked(t)
-	var lock := ""
+	var status := "재료 %d/%d" % [parts.size() - parts.count(null), parts.size()]
 	if not unlocked:
-		# 카드 높이를 두 줄로 맞추려고 해금 조건을 짧게 붙인다 (자세한 문구는 신화 조합표)
 		var p := GameData.mythic_progress(Save.user, mythic)
-		lock = " (잠김: %s팀 Lv.%d 이상 %d/%d명)" % [GameData.team_name(GameData.towers[mythic].team), GameData.MYTHIC_UNLOCK_LEVEL, p[0], p[1]]
-	_card_widgets.recipe.text = "> %s%s\n재료: %s" % [GameData.MYTHICS[mythic].name, lock, " + ".join(names)]
+		status = "해금 %d/%d명" % [p[0], p[1]]
+	_card_widgets.recipe.text = "%s  /  %s" % [GameData.MYTHICS[mythic].name, status]
 	var ok := battle.can_awaken(t)
 	_card_widgets.recipe.add_theme_color_override("font_color", UI.GOLD if ok else (UI.MUTED if unlocked else UI.DANGER))
+	if _card_widgets.awaken.get_meta("recipe_state", []) == [ok, unlocked]:
+		return
+	_card_widgets.awaken.set_meta("recipe_state", [ok, unlocked])
 	_card_widgets.awaken.disabled = not ok
 	if not unlocked:
 		_card_widgets.awaken.text = "잠김"
@@ -698,7 +759,7 @@ func _open_skill_detail() -> void:
 	skill_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	skill_head.add_child(skill_title)
 	sv.add_child(skill_head)
-	var description: String = skill.get("skillDescription", skill.get("description", ""))
+	var description: String = str(skill.get("skillDescription", skill.get("description", ""))).replace("타워", "직원")
 	var ready := t.skill.ready_ratio()
 	var cool := "쿨타임 %.1f초" % t.skill.cooldown
 	if ready < 1.0:
@@ -719,7 +780,7 @@ func _on_recipe_pressed() -> void:
 ## 신화 조합표: 합성 가능 행을 맨 위 + 하이라이트, 초상화 표시
 func _open_recipes() -> void:
 	var list := UI.vbox(12)
-	list.add_child(UI.wrap_label("세 팀의 전설 3명(또는 특수 직원 + 전설 2명)을 모으면 신화로 각성! 첫 번째 직원을 누르고 '신화 각성'.\n재료로 쓴 직원은 사라집니다. 초록색은 지금 필드에 있는 직원.\n신화는 직원 관리에서 그 팀 직원을 모두 레벨 %d 이상으로 올려야 해금됩니다." % GameData.MYTHIC_UNLOCK_LEVEL, 22, UI.MUTED))
+	list.add_child(UI.wrap_label("세 팀의 전설 3명(또는 특수 직원 + 전설 2명)을 모으면 신화로 각성! 첫 번째 직원을 누르고 '신화 각성'.\n첫 번째 직원이 각성하고 나머지 두 명은 소모됩니다.\n신화는 직원 관리에서 그 팀 직원을 모두 레벨 %d 이상으로 올려야 해금됩니다." % GameData.MYTHIC_UNLOCK_LEVEL, 22, UI.MUTED))
 	var on_field := func(id: String) -> bool:
 		return battle.towers.any(func(t: Tower): return t.id == id)
 	var rows: Array = []
@@ -755,7 +816,7 @@ func _open_recipes() -> void:
 		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		portrait.custom_minimum_size = Vector2(64, 80)
-		portrait.texture = load(GameData.asset(GameData.towers[id].towerImagePath))
+		portrait.texture = load(GameData.asset(GameData.towers[id].towerSpritePath))
 		head.add_child(portrait)
 		var titles := UI.vbox(2)
 		titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -769,15 +830,20 @@ func _open_recipes() -> void:
 		body.add_child(head)
 		if not unlocked:
 			body.add_child(UI.wrap_label(GameData.mythic_lock_text(Save.user, id), 20, UI.DANGER, HORIZONTAL_ALIGNMENT_LEFT))
-		var parts := HFlowContainer.new()
-		parts.add_theme_constant_override("h_separation", 8)
-		parts.add_theme_constant_override("v_separation", 6)
+		var parts := UI.hbox(6)
 		for need in row.needs:
 			var t: Dictionary = GameData.towers[need]
 			var have: bool = on_field.call(need)
-			var chip := UI.label("%s (%s)" % [t.towerName, GameData.grade_label(t)], 20,
-					UI.SUCCESS if have else UI.MUTED)
-			chip.add_theme_stylebox_override("normal", UI.box(Color(UI.SUCCESS, 0.15) if have else Color(0, 0, 0, 0.25), 10, 6))
+			var chip := UI.panel(Color(UI.SUCCESS, 0.16) if have else Color(0, 0, 0, 0.25), 10, 6)
+			chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var member := UI.vbox(2)
+			var state := UI.hbox(4)
+			state.alignment = BoxContainer.ALIGNMENT_CENTER
+			state.add_child(UI.icon(GameData.asset(t.towerSpritePath), 48))
+			state.add_child(UI.label("보유" if have else "필요", 21, UI.SUCCESS if have else UI.MUTED))
+			member.add_child(state)
+			member.add_child(UI.wrap_label(t.towerName, 21, UI.TEXT))
+			chip.add_child(member)
 			parts.add_child(chip)
 		body.add_child(parts)
 		body.add_child(UI.wrap_label("%s: %s" % [m.skill.skillName, m.skill.description], 21, Color("c9d4ff"), HORIZONTAL_ALIGNMENT_LEFT))
@@ -787,8 +853,24 @@ func _open_recipes() -> void:
 
 
 ## 도움말: 팀 레벨업, 협상, 적 방어력
+func _open_encounters() -> void:
+	var list := UI.vbox(12)
+	for data: Dictionary in _encounters.values():
+		var card := UI.panel()
+		var v := UI.vbox(6)
+		v.add_child(UI.label(data.name, 28, UI.GOLD))
+		v.add_child(UI.wrap_label(StageDefs.enemy_special_text(data), 24, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
+		card.add_child(v)
+		list.add_child(card)
+	UI.modal("이번 판에 등장한 적", UI.bind_modal_scroll(UI.scroll(list)), [["닫기", UI.CARD_HI]], self)
+
+
 func _open_help() -> void:
 	var v := UI.vbox(12)
+	if not _encounters.is_empty():
+		var enemies := UI.button("이번 판에 등장한 적  (%d종)" % _encounters.size(), UI.CARD_HI, _open_encounters, 26)
+		enemies.custom_minimum_size.y = 78
+		v.add_child(enemies)
 	var section := func(title: String) -> void:
 		v.add_child(UI.label(title, 30, UI.GOLD))
 	var line := func(text: String, color: Color) -> void:
@@ -816,7 +898,7 @@ func _open_help() -> void:
 	line.call("야근은 %d라운드마다 랜덤 이벤트(수당 2배, 전력 질주, 고용 불가, 업무 폭주)가 납니다." % Battle.EVENT_EVERY, UI.MUTED)
 
 	section.call("고용 / 공격 우선순위")
-	line.call("고용 옆 '팀'으로 인사/개발/영업만 고용할 수 있습니다 (비용 %d). 공격 우선순위는 아래 '설정'에서 바꿉니다." % Battle.HIRE_TEAM_COST, UI.MUTED)
+	line.call("아래 '고용 대상'에서 인사/개발/영업만 고용할 수 있습니다 (비용 %d). 공격 우선순위는 아래 '설정'에서 바꿉니다." % Battle.HIRE_TEAM_COST, UI.MUTED)
 	line.call("현재 고용: %s / 우선순위: %s / 시드: %d" % [Save.hire_team_label(), Save.target_mode_label(), battle.run_seed], UI.TEXT)
 
 	section.call("자동 승진")
@@ -904,15 +986,15 @@ func _refresh_hud() -> void:
 		if battle.life < _last_life:
 			_pulse(_life_label, UI.DANGER)
 		_last_life = battle.life
-	_coin_label.text = str(battle.coins)
+	_coin_label.text = str(battle.coins) if battle.coins < 1000000 else UI.compact_num(battle.coins)
 	# 특수문자(/ 등)는 웹 폰트에서 깨져 보일 수 있어 ASCII만 쓴다
 	if battle.loop:
 		if battle.wave_running:
-			_wave_label.text = "라운드 %d  %d초" % [battle.display_wave(), ceili(maxf(0.0, battle.round_left))]
+			_wave_label.text = "라운드 %d\n%d초" % [battle.display_wave(), ceili(maxf(0.0, battle.round_left))]
 		else:
 			_wave_label.text = "라운드 %d" % maxi(1, battle.display_wave())
 		if battle.event_id != "":
-			_wave_label.text += "  이벤트"
+			_wave_label.text += "  이벤트" if battle.wave_running else "\n이벤트"
 	elif battle.endless:
 		_wave_label.text = "웨이브 %d" % battle.display_wave()
 	else:
@@ -937,9 +1019,13 @@ func _refresh_hud() -> void:
 	else:
 		_hire_button.text = "고용 %d" % cost
 	if _hire_team_button:
-		_hire_team_button.text = Save.hire_team_label()
-	_relic_button.visible = battle.relics > 0
-	_relic_button.text = "유물 x%d" % battle.relics
+		_hire_team_button.text = "고용 대상\n" + Save.hire_team_label()
+	_relic_button.disabled = battle.relics <= 0
+	_relic_button.text = "유물 %d" % battle.relics
+	_progress.value = float(battle.alive_count()) / battle.max_enemies if battle.loop else float(battle.display_wave()) / maxf(1, battle.wave_count())
+	if battle.loop:
+		_progress.get_theme_stylebox("fill").bg_color = UI.DANGER if _progress.value >= 0.8 else UI.SUCCESS
+	_refresh_tip()
 	# 범위/팀은 설정 창에서 보여 주고 여기는 합칠 수 있는 쌍 수만
 	var pairs := battle.merge_auto_pairs_count()
 	_merge_button.text = "자동 승진 %d" % pairs if pairs > 0 else "자동 승진"
@@ -956,12 +1042,14 @@ func _refresh_hud() -> void:
 		else:
 			_recipe_button.text = "신화표"
 			UI.recolor_compact(_recipe_button, UI.PURPLE, 6)
+	if _card.visible and battle.selected:
+		_fill_recipe(battle.selected)
 	_refresh_setup_bar()
 	var per_team := {}
 	for t: Tower in battle.towers:
 		per_team[t.team] = int(per_team.get(t.team, 0)) + 1
 	for team in GameData.TEAMS:
-		_upgrade_labels[team].text = "%s Lv.%d" % [GameData.team_name(team), battle.team_level[team]]
+		_upgrade_labels[team].text = "%s 강화  Lv.%d" % [GameData.team_name(team), battle.team_level[team]]
 		_upgrade_costs[team].text = str(battle.upgrade_cost(team))
 		_team_counts[team].text = "%s %d명" % [GameData.team_name(team), int(per_team.get(team, 0))]
 
@@ -989,26 +1077,29 @@ func _on_tower_selected(t: Tower) -> void:
 	if t == null:
 		_upgrades.visible = true
 		return
-	_card_widgets.portrait.texture = load(GameData.asset(t.data.towerImagePath))
+	_card_widgets.portrait.texture = load(GameData.asset(t.data.towerSpritePath))
 	_card_widgets.name.text = t.name
+	var data: Dictionary = t.skill.data
+	_card_widgets.detail.text = "%s  /  %.1f초\n%s" % [t.skill.name, t.skill.cooldown, str(data.get("skillDescription", data.get("description", ""))).replace("타워", "직원")]
 	_card_widgets.grade.text = "%s팀 / %s" % [GameData.team_name(t.team), GameData.grade_label(t.data)]
-	_card_widgets.grade.add_theme_color_override("font_color", GameData.tower_color(t.data))
+	_card_widgets.grade.add_theme_color_override("font_color", GameData.tower_color(t.data).lightened(0.35))
 	_card_widgets.sell.text = "퇴사  +%d" % Battle.sell_price(t)
 	_card_widgets.trade.text = "협상  -%d (%d%%)" % [Battle.trade_cost(t), roundi(Battle.trade_chance(t) * 100)]
 	_card_widgets.trade.disabled = not Battle.can_trade(t)
+	_fill_recipe(t)
 	_fill_stats(t)
 	_fit_upgrades()
 
 
-## 카드와 팀 업그레이드 줄이 함께 들어갈 높이가 있을 때만 업그레이드 줄을 보여 준다 (낮은 화면에서는 그 자리에 카드).
-## 카드가 처음 배치되기 전에는 줄바꿈 높이를 크게 잡으므로 _process 에서 다시 맞춘다
+## 긴 화면에서는 선택한 직원 아래에도 팀 강화 버튼을 유지한다.
 func _fit_upgrades() -> void:
-	var col := _card.get_parent() as VBoxContainer
-	var sep := col.get_theme_constant("separation")
-	# 넘쳐서 col 이 늘어난 상태여도 흔들리지 않게 화면 높이 기준으로 남는 높이를 잰다
-	var room: float = size.y - col.global_position.y - col.get_parent().get_theme_constant("margin_bottom")
-	var need: float = _card.get_combined_minimum_size().y + _upgrades.size.y + _hire_button.get_parent().size.y + sep * 3
-	_upgrades.visible = need <= room
+	if not is_instance_valid(_card) or not is_instance_valid(_hire_button) or not _card.visible:
+		return
+	var room := size.y - _info_slot.global_position.y - 114.0
+	var tall := room >= 555.0
+	_card_widgets.detail.visible = tall
+	_card_widgets.portrait.custom_minimum_size = Vector2(168, 172) if tall else Vector2(106, 78)
+	_upgrades.visible = _card.get_combined_minimum_size().y + 86.0 <= room
 
 
 ## 퇴사는 되돌릴 수 없어서 두 번 눌러야 한다 (화면이 낮으면 바로 아래 직원 고용 버튼과 붙어 있어 잘못 누르기 쉽다)
@@ -1023,7 +1114,8 @@ func _on_sell_pressed() -> void:
 	_sell_armed = t
 	_sell_token += 1
 	var token := _sell_token
-	_card_widgets.sell.text = "한 번 더 누르면 퇴사"
+	_card_widgets.sell.text = "한 번 더  +%d" % Battle.sell_price(t)
+	UI.toast("%s 퇴사 확인 / 코인 +%d" % [t.name, Battle.sell_price(t)], UI.WARN)
 	get_tree().create_timer(2.0).timeout.connect(func():
 		if token == _sell_token and _sell_armed == t:
 			_sell_armed = null
@@ -1031,7 +1123,6 @@ func _on_sell_pressed() -> void:
 
 
 func _fill_stats(t: Tower) -> void:
-	_fill_recipe(t)
 	_card_widgets.stats.text = "물리 %d  /  마법 %d  /  공속 %.1f" % [roundi(t.physical), roundi(t.magic), t.attack_speed]
 	var ready := t.skill.ready_ratio()
 	_card_widgets.skill.text = "스킬: %s%s" % [t.skill.name, "" if ready >= 1.0 else "  (%d%%)" % roundi(ready * 100)]
@@ -1053,35 +1144,81 @@ func _fill_move_cd(t: Tower) -> void:
 
 
 func _show_floating(text: String, at: Vector2, color: Color) -> void:
-	if view.skip_fx:
+	if view.skip_fx or Save.effect_quality() == Save.FX_OFF:
 		return
 	var l := UI.outlined(text, 30, color, 8)
 	_float_layer.add_child(l)
 	l.reset_size()
 	l.position = at - l.size / 2
+	l.position.x = clampf(l.position.x, 4.0, MAP_CELL * 10 - l.size.x - 4.0)
+	l.position.y = maxf(l.position.y, MAP_CELL * 0.7)
 	var tw := l.create_tween().set_parallel()
 	tw.tween_property(l, "position:y", l.position.y - MAP_CELL * 0.7, 0.9).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_property(l, "modulate:a", 0.0, 0.9).set_delay(0.3)
 	tw.chain().tween_callback(l.queue_free)
 
 
+func _remember_enemy(e: Enemy) -> void:
+	_encounters[e.type_id] = e.type
+	if e.is_boss():
+		_boss = e
+		_boss_hp.visible = true
+		_refresh_tip()
+
+
+func _refresh_tip() -> void:
+	var start := "야근 시작" if battle.loop else "웨이브 시작"
+	_guide.text = "같은 직원을 겹쳐 승진  /  고용과 팀 강화는 길게 눌러 반복"
+	if battle.setup_frozen():
+		_guide.text = "직원을 끌어 배치를 바꾸고 계속하기를 누르세요"
+	elif battle.towers.is_empty():
+		_guide.text = "고용 대상을 고르고 직원을 고용하세요"
+	elif battle.can_start_wave():
+		_guide.text = "준비가 끝나면 아래의 %s 버튼을 누르세요" % start
+	if not _notice_timer.is_stopped() and (_boss == null or _boss.dead):
+		return
+	var msg: String = battle.def.name
+	var tint := UI.TEXT
+	if _boss != null and not _boss.dead:
+		var tip := "집중 공격"
+		if _boss.pdef > _boss.mdef:
+			tip = "마법 공격 유리"
+		elif _boss.pdef < _boss.mdef:
+			tip = "물리 공격 유리"
+		msg = "보스  /  %s   /   %s" % [_boss.type.name, tip]
+		tint = UI.DANGER
+	elif battle.loop:
+		msg = "적 %d마리 누적 시 종료  /  중앙 회의실에서 보스 정보 확인" % battle.max_enemies
+		if battle.alive_count() >= battle.max_enemies * 0.8:
+			msg = "위험!  적 %d / %d" % [battle.alive_count(), battle.max_enemies]
+			tint = UI.DANGER
+	elif battle.wave_running:
+		msg = "%s    /    처치 %d    /    점수 %d" % [battle.def.name, battle.kills, battle.score]
+	else:
+		msg = "%s    /    다음 웨이브 %d" % [battle.def.name, mini(battle.wave_index + 1, battle.wave_count())]
+	_status.text = msg
+	_status.add_theme_color_override("font_color", tint)
+
+
 func _show_message(text: String, color: Color) -> void:
 	if view.skip_fx:
 		return
-	var l := UI.outlined(text, 40, color, 10)
-	_float_layer.add_child(l)
-	l.reset_size()
-	l.position = Vector2((MAP_CELL * 10 - l.size.x) / 2, MAP_CELL * 5 - l.size.y / 2)
-	l.pivot_offset = l.size / 2
-	l.scale = Vector2(0.6, 0.6)
-	var tw := l.create_tween()
-	tw.tween_property(l, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(1.1)
-	tw.tween_property(l, "modulate:a", 0.0, 0.4)
-	tw.tween_callback(l.queue_free)
+	if _boss != null and not _boss.dead and (text.begins_with("새로운 적:") or text.begins_with("보스 등장")):
+		_refresh_tip()
+		return
+	if text.begins_with("새로운 적:"):
+		var title := text.get_slice("\n", 0).trim_prefix("새로운 적: ")
+		var desc := text.get_slice("\n", 1)
+		if title == "회사 금고":
+			desc = "파괴 시 추가 코인 / 놓쳐도 목숨 유지"
+		elif desc.length() > 28:
+			desc = "도움말에서 적의 특성을 확인하세요"
+		text = "%s  /  %s" % [title, desc]
+	_status.text = text
+	_status.add_theme_color_override("font_color", color)
+	_notice_timer.start(3.0 if color == UI.WARN else 1.8)
 
 
-## 목숨이 줄면 숫자가 빨갛게 튀어 오른다
 func _pulse(label: Label, color: Color) -> void:
 	label.pivot_offset = label.size / 2
 	label.add_theme_color_override("font_color", color)
@@ -1091,52 +1228,18 @@ func _pulse(label: Label, color: Color) -> void:
 	tw.tween_callback(func(): label.remove_theme_color_override("font_color"))
 
 
-## 웨이브 시작: 띠가 옆에서 밀려 들어왔다가 빠진다. 보스 웨이브는 빨간 띠
+
 func _show_wave_banner(index: int) -> void:
-	var boss := battle.wave_has_boss(index)
-	var band := UI.panel(Color(UI.DANGER, 0.88) if boss else Color(0.05, 0.06, 0.08, 0.82), 0, 14)
-	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	band.custom_minimum_size.x = MAP_CELL * 10
-	var v := UI.vbox(0)
-	band.add_child(v)
-	var last := not battle.endless and index + 1 == battle.wave_count()
-	var title := "WAVE %d / %d" % [index + 1, battle.wave_count()]
-	if battle.endless:
-		title = ("ROUND %d" if battle.loop else "WAVE %d") % (index + 1)
-	v.add_child(UI.label(title, 44, UI.GOLD if not boss else UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	if boss or last:
-		v.add_child(UI.label("보스 등장!" if boss else "마지막 웨이브!", 26, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	_float_layer.add_child(band)
-	band.reset_size()
-	var y := MAP_CELL * 2.2 - band.size.y / 2
-	band.position = Vector2(-MAP_CELL * 10, y)
-	var tw := band.create_tween()
-	tw.tween_property(band, "position:x", 0.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(0.9)
-	tw.tween_property(band, "position:x", MAP_CELL * 10, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.tween_callback(band.queue_free)
+	if battle.wave_has_boss(index):
+		_show_message("보스 출현  /  %s" % StageDefs.ENEMIES[battle.wave_boss_type(index)].name, UI.DANGER)
+	elif not battle.endless and index + 1 == battle.wave_count():
+		_show_message("마지막 웨이브", UI.GOLD)
+	elif _notice_timer.is_stopped():
+		_refresh_tip()
 
 
 func _show_banner() -> void:
-	var box := UI.panel(Color(0.05, 0.06, 0.08, 0.85), 24, 26)
-	var v := UI.vbox(6)
-	box.add_child(v)
-	v.add_child(UI.label("STAGE %d" % stage_id, 26, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(UI.label(battle.def.name, 52, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
-	var guide := "직원을 고용하고 웨이브 시작을 누르세요"
-	if battle.loop:
-		guide = "적이 끝없이 몰려옵니다. %d마리가 쌓이면 끝!\n직원을 고용하고 야근 시작을 누르세요" % battle.max_enemies
-	v.add_child(UI.label(guide, 24, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_float_layer.add_child(box)
-	box.reset_size()
-	box.position = Vector2((MAP_CELL * 10 - box.size.x) / 2, MAP_CELL * 5 - box.size.y / 2)
-	var tw := box.create_tween()
-	box.modulate.a = 0
-	tw.tween_property(box, "modulate:a", 1.0, 0.3)
-	tw.tween_interval(1.8)
-	tw.tween_property(box, "modulate:a", 0.0, 0.4)
-	tw.tween_callback(box.queue_free)
+	_show_message("%02d    /    %s    /    직원을 고용해 방어를 준비하세요" % [stage_id, battle.def.name], UI.GOLD)
 
 
 # ------------------------------------------------------------------ 일시정지 / 속도
@@ -1177,8 +1280,6 @@ func _toggle_pause() -> void:
 	_refresh_setup_bar()
 	_refresh_hud()
 	_save_run()
-	# 맵을 가리지 않도록 전체 모달 대신 안내만. 포기는 하단 바에서
-	battle.message.emit("일시정지 - 배치를 수정할 수 있습니다", UI.WARN)
 
 
 func _resume_setup() -> void:
@@ -1196,7 +1297,7 @@ func _resume_setup() -> void:
 
 
 func _confirm_give_up() -> void:
-	var text := UI.label("스테이지를 포기하면 보상을 받을 수 없습니다.", 28, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var text := UI.wrap_label("스테이지를 포기하면 보상을 받을 수 없습니다.", 28, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	_pause_modal = UI.modal("포기하기", text, [
 		["취소", UI.CARD_HI],
 		["포기하기", UI.DANGER, func():
@@ -1228,12 +1329,13 @@ func _refresh_setup_bar() -> void:
 		return
 	var frozen := battle.setup_frozen() and not battle.finished
 	_setup_bar.visible = frozen
+	_status.visible = not frozen
 	if not frozen:
 		return
 	if battle.resting:
 		_setup_label.text = battle.rest_reason if battle.rest_reason != "" else "정비 시간"
 	else:
-		_setup_label.text = "일시정지 - 배치 수정 가능"
+		_setup_label.text = "일시정지  /  배치 수정 가능"
 	var rest_btn := _setup_bar.find_child("RestCoinBtn", true, false) as Button
 	if rest_btn:
 		rest_btn.visible = battle.resting
@@ -1242,7 +1344,7 @@ func _refresh_setup_bar() -> void:
 			if battle.rest_coin_used:
 				rest_btn.text = "사용함"
 			else:
-				rest_btn.text = "운영비 +%d (%d/%d)" % [Save.REST_COIN_BONUS, Save.REST_CORP_COST, Save.corp_card()]
+				rest_btn.text = "운영비 +%d\n카드 %d장 / 보유 %d" % [Save.REST_COIN_BONUS, Save.REST_CORP_COST, Save.corp_card()]
 
 
 # ------------------------------------------------------------------ 유물 / 부활
@@ -1265,16 +1367,17 @@ func _open_relic_picker() -> void:
 	img.custom_minimum_size = Vector2(160, 160)
 	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	var hint := UI.label("법인카드 %d장으로 다른 특수 직원을 다시 뽑을 수 있습니다.\n(전투 중 광고 없음)" % Save.REROLL_CORP_COST, 22, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var hint := UI.wrap_label("", 24, UI.MUTED)
 	var refresh := func():
 		var spec: Dictionary = GameData.SPECIALS[state.id]
-		name_l.text = spec.name
+		name_l.text = "%s  /  %s팀" % [spec.name, GameData.team_name(GameData.towers[state.id].team)]
+		hint.text = "%s  /  %s" % [spec.skill.skillName, spec.skill.description]
 		img.texture = load(GameData.asset(GameData.towers[state.id].towerImagePath))
 	refresh.call()
 	v.add_child(img)
 	v.add_child(name_l)
 	v.add_child(hint)
-	var reroll_btn := UI.button("리롤 %d장 (보유 %d)" % [Save.REROLL_CORP_COST, Save.corp_card()], UI.PURPLE, Callable(), 24)
+	var reroll_btn := UI.button("다시 뽑기 / 법인카드 %d장 (보유 %d)" % [Save.REROLL_CORP_COST, Save.corp_card()], UI.PURPLE, Callable(), 24)
 	reroll_btn.custom_minimum_size.y = 72
 	reroll_btn.pressed.connect(func():
 		if not Save.spend_corp_card(Save.REROLL_CORP_COST):
@@ -1282,7 +1385,7 @@ func _open_relic_picker() -> void:
 			return
 		state.id = battle.roll_special_id()
 		refresh.call()
-		reroll_btn.text = "리롤 %d장 (보유 %d)" % [Save.REROLL_CORP_COST, Save.corp_card()]
+		reroll_btn.text = "다시 뽑기 / 법인카드 %d장 (보유 %d)" % [Save.REROLL_CORP_COST, Save.corp_card()]
 		UI.toast("특수 직원을 다시 뽑았습니다.", UI.PURPLE))
 	v.add_child(reroll_btn)
 	UI.modal("유물 사용", v, [
@@ -1347,11 +1450,14 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 		Audio.lose()
 	await get_tree().create_timer(0.6).timeout
 	var v := UI.vbox(10)
-	var text := "모든 웨이브를 막아냈습니다!" if won else "회사가 무너졌습니다..."
+	var text := "모든 웨이브를 막아냈습니다!" if won else "웨이브 %d에서 방어가 끝났습니다" % mini(summary.wave + 1, battle.wave_count())
 	if battle.loop:
 		text = "적이 %d마리나 쌓였습니다...\n%d라운드를 버텼습니다!" % [battle.max_enemies, summary.wave]
 	elif battle.endless:
 		text = "웨이브 %d까지 버텼습니다!" % summary.wave
+	var medal := UI.icon_texture(UI.symbol("cup" if won else "office"), 94)
+	medal.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(medal)
 	var headline := UI.label(text, 30, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	v.add_child(headline)
 	if battle.endless:
@@ -1365,13 +1471,13 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 	var gold_value := UI.label(str(summary.gold), 28, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	gold_value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var rows := [
-		["처치", str(summary.kills)],
 		["획득 골드", gold_value],
 		["점수", str(summary.score)],
+		["처치", str(summary.kills)],
 		["승진", str(summary.get("merges", 0))],
 		["고용", str(summary.get("hires", 0))],
 		["피해", str(summary.get("damage", 0))],
-		["시드", str(summary.get("seed", 0))],
+
 	]
 	if int(summary.get("mythics", 0)) > 0:
 		rows.insert(6, ["신화", str(summary.mythics)])
@@ -1385,10 +1491,20 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 			grid.add_child(value)
 	stats.add_child(grid)
 	v.add_child(stats)
+	if summary.gold > 0:
+		UI.celebrate(gold_value)
+	var seed_btn := UI.button("전투 시드 보기", UI.CARD_HI, func():
+		UI.toast("전투 시드  %s" % summary.get("seed", 0)), 22)
+	v.add_child(seed_btn)
+	if Save.effect_quality() == Save.FX_ON:
+		medal.resized.connect(func(): medal.pivot_offset = medal.size / 2)
+		medal.scale = Vector2.ONE * 0.35
+		medal.create_tween().tween_property(medal, "scale", Vector2.ONE, 0.44).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var double_state := {"used": false}
 	if int(summary.gold) > 0:
 		var double_btn := UI.button("광고 보고 골드 2배", UI.GOLD, Callable(), 26)
 		double_btn.custom_minimum_size.y = 72
+		UI.decorate(double_btn, "ad")
 		double_btn.pressed.connect(func():
 			if double_state.used or double_btn.disabled:
 				return
@@ -1410,14 +1526,27 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 		if stage_id < StageDefs.COUNT:
 			bonus += "\n다음 스테이지가 열렸습니다!"
 		v.add_child(UI.label(bonus, 24, UI.SUCCESS, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.button("메일함 열기", UI.CARD_HI, _return_home.bind("mail"), 24))
 	if Missions.claimable_count(Save.user) > 0:
-		v.add_child(UI.label("받을 수 있는 미션 보상이 있어요! (메인 화면 > 미션)", 24, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.button("미션 보상 확인", UI.CARD_HI, _return_home.bind("missions"), 24))
 	var title := "야근 종료" if battle.endless else ("승리!" if won else "패배")
 	var buttons := [
 		["다시 하기", UI.CARD_HI, _retry],
 		["메인 화면", UI.PRIMARY, func(): UI.go("res://scenes/main.tscn")],
 	]
+	if won and stage_id < StageDefs.COUNT and Save.is_stage_unlocked(stage_id + 1):
+		buttons.append(["무한 야근" if StageDefs.is_endless(stage_id + 1) else "다음 단계", UI.SUCCESS, _return_home.bind("next")])
 	UI.modal(title, v, buttons, self, false)
+
+
+func _return_home(target: String) -> void:
+	if _leaving:
+		return
+	_leaving = true
+	var next := stage_id + 1
+	UI.go("res://scenes/main.tscn", func(scene):
+		scene.destination = target
+		scene.next_stage = next)
 
 
 func _retry() -> void:

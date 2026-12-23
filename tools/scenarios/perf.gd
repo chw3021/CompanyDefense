@@ -36,7 +36,7 @@ func _microbench(view: BattleView) -> void:
 		"star": func(): view._star(at, 5.0, Color.RED),
 		"tex": func(): view.tex(GameData.asset(t.data.towerSpritePath)),
 		"tower_color": func(): GameData.tower_color(t.data),
-		"texture_rect": func(): view.ci.draw_texture_rect(view._bg, Rect2(at, Vector2(50, 50)), false),
+		"texture_rect": func(): view.ci.draw_texture_rect(view._enemy_tex, Rect2(at, Vector2(50, 50)), false),
 		"text": func(): view._text(at, "123", 20),
 		"empty": func(): pass,
 		"circle_engine": func(): view.ci.draw_circle(at, 20.0, Color.RED),

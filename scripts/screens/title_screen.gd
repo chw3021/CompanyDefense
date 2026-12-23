@@ -7,14 +7,14 @@ var _starting := false
 func _ready() -> void:
 	clip_contents = true
 	Audio.play_bgm("lobby")
-	UI.backdrop(self, "res://assets/menu/menu_background.jpg", 0.25)
+	UI.backdrop(self, "res://assets/menu/clock_in.png", 0.0)
 	# 아래쪽을 어둡게 해서 버튼과 글자가 잘 보이게
 	var grad := TextureRect.new()
 	var g := GradientTexture2D.new()
 	g.gradient = Gradient.new()
 	g.gradient.set_color(0, Color(UI.BG, 0.0))
 	g.gradient.set_color(1, Color(UI.BG, 0.95))
-	g.fill_from = Vector2(0, 0.35)
+	g.fill_from = Vector2(0, 0.69)
 	g.fill_to = Vector2(0, 1)
 	grad.texture = g
 	grad.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -25,17 +25,23 @@ func _ready() -> void:
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right"]:
 		margin.add_theme_constant_override("margin_" + side, 28)
-	margin.add_theme_constant_override("margin_top", 160)
-	margin.add_theme_constant_override("margin_bottom", 100)
+	margin.add_theme_constant_override("margin_top", 102)
+	margin.add_theme_constant_override("margin_bottom", 66)
 	add_child(margin)
 	var v := UI.vbox(10)
 	margin.add_child(v)
 
-	var title := UI.outlined("컴퍼니 디펜스", 72, UI.TEXT, 14)
+	var tag := UI.label(" C O M P A N Y    /    D E F E N S E ", 23, UI.OUTLINE, HORIZONTAL_ALIGNMENT_CENTER)
+	tag.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	tag.add_theme_stylebox_override("normal", UI.box(UI.GOLD, 16, 8))
+	v.add_child(tag)
+	var title := UI.outlined("컴퍼니 디펜스", 94, UI.TEXT, 16)
+	title.add_theme_color_override("font_shadow_color", UI.BG)
+	title.add_theme_constant_override("shadow_offset_y", 10)
 	title.clip_text = true
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(title)
-	var subtitle := UI.outlined("몰려오는 사무기기로부터 회사를 지켜라!", 28, Color("ffe7a3"), 8)
+	var subtitle := UI.outlined("몰려오는 사무기기로부터 회사를 지켜라!", 30, Color("fff3ae"), 10)
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	subtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(subtitle)
@@ -45,8 +51,10 @@ func _ready() -> void:
 		greet.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		greet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(greet)
-	var start := UI.button("출근하기" if Save.has_user() else "입사하기", UI.PRIMARY, _on_start, 40)
+	var start := UI.button("출근하기" if Save.has_user() else "입사하기", UI.GOLD, _on_start, 40)
 	start.custom_minimum_size = Vector2(0, 110)
+	UI.decorate(start, "staff", 62)
+	start.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(start)
 
@@ -87,6 +95,7 @@ static func ask_nickname(title: String, initial: String, on_done: Callable, pare
 	edit.custom_minimum_size = Vector2(0, 84)
 	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(edit)
+	v.add_child(UI.label("빈칸이면 기본 이름 %s 사용" % Save.DEFAULT_NAME, 23, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	if error != "":
 		v.add_child(UI.wrap_label(error, 22, UI.DANGER))
 	v.add_child(UI.label("최대 %d자 / 다른 사람과 같은 닉네임은 쓸 수 없습니다" % Save.NICKNAME_MAX, 22, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))

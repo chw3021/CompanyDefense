@@ -5,21 +5,21 @@ signal cancel_holds
 
 const HoldButton = preload("res://scripts/ui/hold_button.gd")
 
-const BG := Color("1d2a5c")
-const PANEL := Color("2c3f86")
-const CARD := Color("3a55b0")
-const CARD_HI := Color("4f6fd6")
-const LINE := Color("6584e6")
+const BG := Color("10203e")
+const PANEL := Color("192e50")
+const CARD := Color("28446a")
+const CARD_HI := Color("3a5982")
+const LINE := Color("5177a4")
 const TEXT := Color("ffffff")
-const MUTED := Color("c6d3ff")
-const GOLD := Color("ffd23f")
-const PRIMARY := Color("33a6ff")
-const SUCCESS := Color("3ccf5a")
-const DANGER := Color("ff5a5a")
-const WARN := Color("ff9f1c")
-const PURPLE := Color("a66bff")
+const MUTED := Color("c5d9f3")
+const GOLD := Color("ffcf56")
+const PRIMARY := Color("3265d6")
+const SUCCESS := Color("53dfb4")
+const DANGER := Color("ff7e82")
+const WARN := Color("ffaf52")
+const PURPLE := Color("b5a0ff")
 ## 버튼·카드·글자를 감싸는 진한 외곽선 (아기자기한 카툰 느낌)
-const OUTLINE := Color("141a3d")
+const OUTLINE := Color("101f3a")
 const OUTLINE_W := 3
 
 const RADIUS := 22
@@ -57,13 +57,12 @@ static func box(color: Color, radius := RADIUS, margin := 16, shadow := false) -
 	return sb
 
 
-## 진한 외곽선 + 아래가 두툼한 카드 (불투명한 색에만 외곽선을 두른다)
+## 정보 카드는 얇은 테두리로 버튼과 구분한다.
 static func card_box(color: Color, radius := RADIUS, margin := 16, shadow := false) -> StyleBoxFlat:
 	var sb := box(color, radius, margin, shadow)
 	if color.a >= 0.99:
-		sb.border_color = OUTLINE
-		sb.set_border_width_all(OUTLINE_W)
-		sb.border_width_bottom = OUTLINE_W + 3
+		sb.border_color = color.lightened(0.14)
+		sb.set_border_width_all(2 if radius > 0 else 0)
 	return sb
 
 
@@ -71,9 +70,9 @@ static func card_box(color: Color, radius := RADIUS, margin := 16, shadow := fal
 ## margin 을 줄이면 좁은 HUD/툴 버튼에서 글자가 덜 잘린다
 static func button_box(color: Color, pressed := false, margin := 14) -> StyleBoxFlat:
 	var sb := box(color, 20, margin)
-	sb.border_color = OUTLINE
-	sb.set_border_width_all(OUTLINE_W)
-	sb.border_width_bottom = OUTLINE_W + (2 if pressed else 7)
+	sb.border_color = color.darkened(0.34)
+	sb.set_border_width_all(2)
+	sb.border_width_bottom = 2 if pressed else 8
 	sb.content_margin_top = margin + (5 if pressed else 0)
 	sb.content_margin_bottom = margin
 	return sb
@@ -81,9 +80,11 @@ static func button_box(color: Color, pressed := false, margin := 14) -> StyleBox
 
 ## 좁은 인게임 버튼용 (좌우 여백을 줄여 글자 공간을 확보)
 func recolor_compact(b: Button, color: Color, margin := 8) -> void:
+	_set_ink(b, color)
 	for state in ["normal", "hover"]:
 		b.add_theme_stylebox_override(state, button_box(color, false, margin))
-	b.add_theme_stylebox_override("pressed", button_box(color.darkened(0.15), true, margin))
+	b.add_theme_stylebox_override("pressed", button_box(color.darkened(0.12), true, margin))
+	b.add_theme_stylebox_override("disabled", button_box(Color("394c66"), false, margin))
 
 
 func _build_theme() -> Theme:
@@ -92,16 +93,16 @@ func _build_theme() -> Theme:
 
 	t.set_color("font_color", "Label", TEXT)
 	t.set_color("font_shadow_color", "Label", Color(0, 0, 0, 0))
-	# 모든 글자에 진한 외곽선 (카툰풍)
+	# 외곽선은 배경 그림 위의 제목 등 필요한 곳에만 쓴다.
 	t.set_color("font_outline_color", "Label", OUTLINE)
-	t.set_constant("outline_size", "Label", 6)
+	t.set_constant("outline_size", "Label", 0)
 	t.set_color("font_outline_color", "Button", OUTLINE)
-	t.set_constant("outline_size", "Button", 7)
+	t.set_constant("outline_size", "Button", 0)
 
 	for state in ["normal", "hover", "focus"]:
 		t.set_stylebox(state, "Button", button_box(PRIMARY))
 	t.set_stylebox("pressed", "Button", button_box(PRIMARY.darkened(0.15), true))
-	t.set_stylebox("disabled", "Button", button_box(Color("7b86a8")))
+	t.set_stylebox("disabled", "Button", button_box(Color("394c66")))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(c, "Button", TEXT)
@@ -120,7 +121,7 @@ func _build_theme() -> Theme:
 	line_focus.border_color = PRIMARY
 	t.set_stylebox("focus", "LineEdit", line_focus)
 	t.set_color("font_color", "LineEdit", OUTLINE)
-	t.set_color("font_placeholder_color", "LineEdit", Color("8a93b5"))
+	t.set_color("font_placeholder_color", "LineEdit", Color("556383"))
 	t.set_font_size("font_size", "LineEdit", 34)
 
 	var scroll_grabber := box(Color(1, 1, 1, 0.25), 6, 0)
@@ -158,7 +159,7 @@ func label(text: String, size := 30, color := TEXT, align := HORIZONTAL_ALIGNMEN
 ## 테두리 글자 (맵 위에 띄우는 글자처럼 배경이 복잡한 곳에 쓴다)
 func outlined(text: String, size := 30, color := TEXT, outline := 8) -> Label:
 	var l := label(text, size, color, HORIZONTAL_ALIGNMENT_CENTER)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_color_override("font_outline_color", OUTLINE)
 	l.add_theme_constant_override("outline_size", outline)
 	return l
 
@@ -180,145 +181,111 @@ func hold_button(text: String, color: Color, action := Callable(), size := 30) -
 	return b
 
 
+## 한 번에 하나의 값만 선택하는 설정. 선택된 값을 다시 눌러도 해제되지 않는다.
+func choices(labels: Array, selected: int, choose: Callable, columns := 0) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = labels.size() if columns <= 0 else columns
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	for i in labels.size():
+		var b := button(labels[i], CARD_HI, Callable(), 24)
+		b.custom_minimum_size.y = 74
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		recolor_compact(b, GOLD if i == selected else CARD_HI)
+		b.pressed.connect(func():
+			choose.call(i)
+			for option in grid.get_children():
+				recolor_compact(option, GOLD if option == b else CARD_HI))
+		grid.add_child(b)
+	return grid
+
+
 func endless_rest_option() -> VBoxContainer:
 	var box := vbox(8)
-	var toggle := button("", PRIMARY, Callable(), 26)
-	toggle.custom_minimum_size.y = 68
-	var refresh := func():
-		toggle.text = "자동 정비: %s" % ("켬" if Save.endless_auto_rest() else "끔")
-		recolor(toggle, PRIMARY if Save.endless_auto_rest() else CARD_HI)
-	toggle.pressed.connect(func():
-		Save.set_endless_auto_rest(not Save.endless_auto_rest())
-		refresh.call())
-	refresh.call()
-	box.add_child(toggle)
-	box.add_child(wrap_label("끄면 보스 라운드도 멈추지 않고 이어집니다. 필요할 때 상단 II 버튼으로 일시정지할 수 있습니다.", 22, MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	var row := hbox(12)
+	var title := label("자동 정비", 26, GOLD)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+	var options := choices(["끔", "켬"], int(Save.endless_auto_rest()), func(i): Save.set_endless_auto_rest(i == 1))
+	options.custom_minimum_size.x = 264
+	row.add_child(options)
+	box.add_child(row)
+	box.add_child(wrap_label("켜면 정기적으로, 또 보스 라운드 직전에 정비합니다. 상단 일시정지로도 배치를 바꿀 수 있습니다.", 22, MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	return box
 
 
 func _style_button(b: Button, text: String, color: Color, size: int) -> void:
 	b.text = text
+	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	b.add_theme_font_size_override("font_size", size)
 	recolor(b, color)
 
 
+func _set_ink(b: Button, color: Color) -> void:
+	var ink := OUTLINE if color.srgb_to_linear().get_luminance() >= 0.32 else TEXT
+	for state in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(state, ink)
+
+
 func recolor(b: Button, color: Color) -> void:
+	_set_ink(b, color)
 	for state in ["normal", "hover"]:
 		b.add_theme_stylebox_override(state, button_box(color))
 	b.add_theme_stylebox_override("pressed", button_box(color.darkened(0.15), true))
-	b.add_theme_stylebox_override("disabled", button_box(Color("7b86a8")))
-	b.add_theme_color_override("font_disabled_color", Color(TEXT, 0.7))
+	b.add_theme_stylebox_override("disabled", button_box(Color("394c66")))
+	b.add_theme_color_override("font_disabled_color", Color(TEXT, 0.82))
 
 
-var _play_icon: ImageTexture
-var _hud_icons := {}  # kind -> ImageTexture (웹에서 이모지/폰트 깨짐 방지)
-
-
-## 흰색 재생 삼각형 (폰트에 ▶ 글자가 없어서 직접 만든다)
 func play_icon() -> Texture2D:
-	if _play_icon == null:
-		var size := 48
-		var tri := PackedVector2Array([Vector2(10, 5), Vector2(10, 43), Vector2(43, 24)])
-		var image := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
-		for y in size:
-			for x in size:
-				# 픽셀마다 4x4 표본으로 가장자리를 부드럽게
-				var hits := 0
-				for sy in 4:
-					for sx in 4:
-						if Geometry2D.is_point_in_polygon(Vector2(x + (sx + 0.5) / 4.0, y + (sy + 0.5) / 4.0), tri):
-							hits += 1
-				image.set_pixel(x, y, Color(1, 1, 1, hits / 16.0))
-		_play_icon = ImageTexture.create_from_image(image)
-	return _play_icon
+	return preload("res://assets/ui/play.svg")
 
 
-## 이펙트 품질 아이콘 (on / min / off) - 버튼 안에서 잘 보이도록 굵고 크게
 func fx_icon(quality: String = "") -> Texture2D:
-	var q := quality if not quality.is_empty() else Save.effect_quality()
-	var kind := "fx2_%s" % q
-	if _hud_icons.has(kind):
-		return _hud_icons[kind]
-	var n := 3 if q == Save.FX_ON else (1 if q == Save.FX_MIN else 0)
-	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
-	var center := Vector2(32, 32)
-	_stamp_circle(img, center, 7.0, Color(1, 0.95, 0.7, 0.98 if n > 0 else 0.4))
-	_stamp_circle(img, center, 3.2, Color(1, 1, 1, 1.0 if n > 0 else 0.5))
-	for i in 8:
-		if n == 0:
-			break
-		if n == 1 and i % 2 == 1:
-			continue
-		var a := i * TAU / 8.0 + 0.2
-		var c := Color(1, 0.88, 0.35, 1.0) if n == 3 else Color(0.95, 0.95, 1.0, 0.9)
-		_stamp_line(img, center + Vector2(cos(a), sin(a)) * 10.0, center + Vector2(cos(a), sin(a)) * 26.0, 3.6, c)
-	# 바깥 고리로 존재감
-	if n > 0:
-		_stamp_arc(img, center, 22.0, Color(1, 1, 1, 0.35 if n == 1 else 0.55), -PI, PI)
-	if n == 0:
-		_stamp_line(img, Vector2(14, 14), Vector2(50, 50), 5.0, Color(1, 0.4, 0.4, 1.0))
-		_stamp_line(img, Vector2(50, 14), Vector2(14, 50), 5.0, Color(1, 0.4, 0.4, 1.0))
-	_hud_icons[kind] = ImageTexture.create_from_image(img)
-	return _hud_icons[kind]
+	match Save.effect_quality() if quality.is_empty() else quality:
+		Save.FX_ON: return preload("res://assets/ui/fx.svg")
+		Save.FX_MIN: return preload("res://assets/ui/fx_min.svg")
+		_: return preload("res://assets/ui/fx_off.svg")
 
 
-## 전체 소리 켜짐/꺼짐 아이콘
-func mute_icon(muted: bool = false) -> Texture2D:
-	var kind := "mute2_on" if not muted else "mute2_off"
-	if _hud_icons.has(kind):
-		return _hud_icons[kind]
-	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
-	# 스피커 몸통 (더 크게)
-	var body := PackedVector2Array([
-		Vector2(10, 24), Vector2(24, 24), Vector2(38, 12), Vector2(38, 52), Vector2(24, 40), Vector2(10, 40),
-	])
-	_stamp_poly(img, body, Color(1, 1, 1, 0.98))
-	_stamp_circle(img, Vector2(16, 32), 3.0, Color(0.15, 0.16, 0.2, 0.9))
-	if muted:
-		_stamp_line(img, Vector2(12, 12), Vector2(54, 52), 5.0, Color(1, 0.4, 0.4, 1.0))
-	else:
-		_stamp_arc(img, Vector2(40, 32), 10.0, Color(1, 1, 1, 0.85), -0.85, 0.85)
-		_stamp_arc(img, Vector2(40, 32), 17.0, Color(1, 1, 1, 0.55), -0.85, 0.85)
-		_stamp_arc(img, Vector2(40, 32), 24.0, Color(1, 1, 1, 0.3), -0.85, 0.85)
-	_hud_icons[kind] = ImageTexture.create_from_image(img)
-	return _hud_icons[kind]
+func mute_icon(muted := false) -> Texture2D:
+	return preload("res://assets/ui/silent.svg") if muted else preload("res://assets/ui/sound.svg")
 
 
-func _stamp_circle(img: Image, at: Vector2, radius: float, color: Color) -> void:
-	var r2 := radius * radius
-	var x0 := maxi(0, int(at.x - radius - 1))
-	var y0 := maxi(0, int(at.y - radius - 1))
-	var x1 := mini(img.get_width() - 1, int(at.x + radius + 1))
-	var y1 := mini(img.get_height() - 1, int(at.y + radius + 1))
-	for y in range(y0, y1 + 1):
-		for x in range(x0, x1 + 1):
-			var d := Vector2(x + 0.5, y + 0.5).distance_squared_to(at)
-			if d <= r2:
-				var a := color.a * clampf(1.0 - d / r2, 0.15, 1.0)
-				img.set_pixel(x, y, Color(color.r, color.g, color.b, a))
+func symbol(id: String) -> Texture2D:
+	return load("res://assets/ui/%s.svg" % id)
 
 
-func _stamp_line(img: Image, a: Vector2, b: Vector2, width: float, color: Color) -> void:
-	var steps := maxi(8, int(a.distance_to(b) * 2.0))
-	for i in steps + 1:
-		_stamp_circle(img, a.lerp(b, float(i) / steps), width * 0.5, color)
+func decorate(b: Button, id: String, width := 40) -> void:
+	b.icon = symbol(id)
+	b.expand_icon = true
+	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	b.add_theme_constant_override("icon_max_width", width)
+	b.add_theme_constant_override("h_separation", 6)
 
 
-func _stamp_poly(img: Image, poly: PackedVector2Array, color: Color) -> void:
-	for y in img.get_height():
-		for x in img.get_width():
-			if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), poly):
-				img.set_pixel(x, y, color)
+## 네 장의 사무실 풍경을 한 텍스처로 공유한다. 경계 픽셀은 제외한다.
+func office(index: int, height: float) -> TextureRect:
+	var tile := AtlasTexture.new()
+	tile.atlas = preload("res://assets/menu/floors.png")
+	var h := tile.atlas.get_height() / 4.0
+	tile.region = Rect2(0, index * h + 3, tile.atlas.get_width(), h - 6)
+	tile.filter_clip = true
+	var art := icon_texture(tile, 0)
+	art.custom_minimum_size.y = height
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.clip_contents = true
+	return art
 
 
-func _stamp_arc(img: Image, at: Vector2, radius: float, color: Color, a0 := -0.7, a1 := 0.7) -> void:
-	var steps := 16
-	for i in steps:
-		var t0 := lerpf(a0, a1, float(i) / steps)
-		var t1 := lerpf(a0, a1, float(i + 1) / steps)
-		var p0 := at + Vector2(cos(t0), sin(t0)) * radius
-		var p1 := at + Vector2(cos(t1), sin(t1)) * radius
-		_stamp_line(img, p0, p1, 2.6, color)
+func heading(title: String, detail := "") -> HBoxContainer:
+	var row := hbox(12)
+	var text := label(title, 40)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(text)
+	if detail != "":
+		row.add_child(label(detail, 23, MUTED))
+	return row
 
 
 func icon(path: String, size: float) -> TextureRect:
@@ -328,6 +295,7 @@ func icon(path: String, size: float) -> TextureRect:
 func icon_texture(texture: Texture2D, size: float) -> TextureRect:
 	var r := TextureRect.new()
 	r.texture = texture
+	r.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	r.custom_minimum_size = Vector2(size, size)
@@ -341,7 +309,7 @@ func coin_row(amount_text: String, size := 28, color := GOLD) -> HBoxContainer:
 	h.add_theme_constant_override("separation", 6)
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(icon("res://assets/icons/coin.svg", size))
+	h.add_child(icon("res://assets/ui/coin.svg", size))
 	var l := label(amount_text, size, color)
 	l.name = "Amount"
 	h.add_child(l)
@@ -550,11 +518,11 @@ func backdrop(parent: Control, image_path: String, dim := 0.55) -> void:
 	parent.add_child(shade)
 
 
-## 밝은 하늘 그라데이션 + 천천히 흘러가는 구름 (로비처럼 아기자기한 화면 배경)
-func sky_backdrop(parent: Control) -> void:
+## 로비 배경은 야간 사무실의 실루엣만 옅게 비춘다.
+func lobby_backdrop(parent: Control) -> void:
 	var grad := Gradient.new()
-	grad.set_color(0, Color("6ec6ff"))
-	grad.set_color(1, Color("d7f0ff"))
+	grad.set_color(0, Color("244572"))
+	grad.set_color(1, Color("101e38"))
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.fill_from = Vector2(0, 0)
@@ -568,40 +536,27 @@ func sky_backdrop(parent: Control) -> void:
 	sky.set_anchors_preset(Control.PRESET_FULL_RECT)
 	sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(sky)
-	var clouds := Clouds.new()
-	clouds.set_anchors_preset(Control.PRESET_FULL_RECT)
-	clouds.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(clouds)
+	var night := office(3, 0)
+	night.set_anchors_preset(Control.PRESET_FULL_RECT)
+	night.modulate.a = 0.12
+	parent.add_child(night)
 
 
-## 동글동글한 구름 몇 개가 옆으로 흘러간다
-class Clouds extends Control:
-	var _clouds: Array = []  # [x 비율, y 비율, 크기, 속도]
-
-	func _ready() -> void:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 7
-		for i in 6:
-			_clouds.append([rng.randf(), 0.06 + i * 0.15 + rng.randf() * 0.05, rng.randf_range(50, 90), rng.randf_range(6, 14)])
-
-	func _process(delta: float) -> void:
-		for c in _clouds:
-			c[0] = fmod(c[0] + c[3] * delta / maxf(size.x, 1.0) + 1.3, 1.6) - 0.3
-		queue_redraw()
-
-	func _draw() -> void:
-		for c in _clouds:
-			var at := Vector2(c[0] * size.x, c[1] * size.y)
-			var r: float = c[2]
-			for puff in [[Vector2(-r * 0.9, r * 0.15), 0.6], [Vector2(0, -r * 0.1), 0.85], [Vector2(r * 0.9, r * 0.2), 0.55], [Vector2(r * 0.35, r * 0.3), 0.6], [Vector2(-r * 0.35, r * 0.3), 0.6]]:
-				# 겹치는 부분이 진해지지 않게 불투명한 색으로
-				draw_circle(at + puff[0], r * puff[1], Color("eef8ff"))
+func celebrate(target: Control) -> void:
+	if Save.effect_quality() != Save.FX_ON:
+		return
+	target.pivot_offset = target.size * 0.5
+	var tw := target.create_tween().set_parallel()
+	tw.tween_property(target, "scale", Vector2.ONE, 0.38).from(Vector2.ONE * 0.76).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(target, "modulate", Color.WHITE, 0.32).from(Color(1.4, 1.35, 1.1))
 
 
 func _click_feedback(b: Control) -> void:
 	# 웹: 버튼 press 제스처 안에서 오디오 unlock (autoload _input 보다 여기가 더 확실하다)
 	Audio.ensure_web_unlocked()
 	Audio.click()
+	if not b.is_inside_tree() or b.is_queued_for_deletion() or Save.effect_quality() != Save.FX_ON:
+		return
 	b.pivot_offset = b.size / 2
 	# 눌렸다가 통 튀어나오는 젤리 반응
 	var tw := b.create_tween()
@@ -615,6 +570,7 @@ func toast(text: String, color := TEXT) -> void:
 	var p := panel(Color(0.05, 0.06, 0.08, 0.92), 24, 16)
 	p.clip_contents = true
 	var l := wrap_label(text, 26, color, HORIZONTAL_ALIGNMENT_CENTER)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(l)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_layer.add_child(p)
@@ -648,10 +604,13 @@ func modal(title: String, content: Control, buttons: Array = [], parent: Node = 
 	root.add_child(dim)
 
 	var center := CenterContainer.new()
+	# 팝업 바깥 입력은 배경으로 보내고, 카드 안쪽의 여백은 닫기 동작에서 제외한다.
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(center)
 
 	var card := panel(PANEL, 22, 22, true)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.clip_contents = true
 	card.custom_minimum_size = Vector2(modal_width(), 0)
 	# 세로도 화면을 넘기지 않게 상한
@@ -697,6 +656,7 @@ func modal(title: String, content: Control, buttons: Array = [], parent: Node = 
 			if e is InputEventMouseButton and e.pressed:
 				close_modal(root))
 
+	root.theme = theme
 	var layer := CanvasLayer.new()
 	layer.layer = 50
 	layer.add_child(root)

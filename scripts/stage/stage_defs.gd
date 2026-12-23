@@ -32,7 +32,7 @@ const ENEMIES := {
 			"desc": "영업(SL) 팀 전원의 공격 속도를 주기적으로 크게 떨어뜨립니다."},
 	"boss_chaos": {"name": "야근 총괄 임원", "hp_mult": 14.0, "speed": 0.85, "pdef": 35, "mdef": 35, "scale": 1.75, "tint": Color(0.85, 0.4, 1.0), "reward": 130, "boss": true,
 			"interval": 4.5, "radius": 99.0, "jam": 2.2, "jam_amount": 0.35, "cc_immune": true,
-			"desc": "기절·감속에 면역이고, 전 직원의 공격 속도를 주기적으로 떨어뜨립니다."},
+			"desc": "기절과 감속에 면역이고, 전 직원의 공격 속도를 주기적으로 떨어뜨립니다."},
 	# 특수 능력이 있는 적. desc 는 처음 만났을 때 한 번 보여 준다
 	# split: 죽으면 [적, 부모 최대 체력 대비 비율, 마리 수]로 나뉜다
 	"parcel": {"name": "택배 상자", "hp_mult": 1.0, "speed": 1.8, "pdef": 10, "mdef": 0, "scale": 1.1, "tint": Color(0.85, 0.62, 0.38), "reward": 8, "boss": false,
@@ -231,7 +231,7 @@ static func enemy_special_text(def: Dictionary) -> String:
 	if def.get("heal", 0.0) > 0.0:
 		parts.append("주변 적을 주기적으로 회복시킵니다")
 	if def.get("cc_immune", false):
-		parts.append("기절·감속에 면역입니다")
+		parts.append("기절과 감속에 면역입니다")
 	if def.get("shield", 0.0) > 0.0:
 		parts.append("보호막이 있고 한동안 안 맞으면 다시 찹니다")
 	if def.get("ring", 0.0) > 0.0:

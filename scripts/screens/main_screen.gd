@@ -2,15 +2,17 @@
 extends Control
 
 const TABS := [
-	["스테이지", "res://assets/menu/stage.svg", "res://scripts/screens/tabs/stage_tab.gd"],
-	["직원", "res://assets/menu/human.svg", "res://scripts/screens/tabs/employee_tab.gd"],
-	["취미", "res://assets/menu/hobbies.svg", "res://scripts/screens/tabs/hobby_tab.gd"],
-	["사무용품", "res://assets/menu/equipment.svg", "res://scripts/screens/tabs/equipment_tab.gd"],
-	["상점", "res://assets/icons/money.svg", "res://scripts/screens/tabs/shop_tab.gd"],
+	["스테이지", "res://assets/ui/office.svg", "res://scripts/screens/tabs/stage_tab.gd"],
+	["직원", "res://assets/ui/staff.svg", "res://scripts/screens/tabs/employee_tab.gd"],
+	["취미", "res://assets/ui/hobby.svg", "res://scripts/screens/tabs/hobby_tab.gd"],
+	["사무용품", "res://assets/ui/case.svg", "res://scripts/screens/tabs/equipment_tab.gd"],
+	["상점", "res://assets/ui/shop.svg", "res://scripts/screens/tabs/shop_tab.gd"],
 ]
 
 ## 이 화면을 열 때 보여 줄 탭 (UI.go 의 setup 에서 바꿀 수 있다)
 var start_tab := 0
+var destination := ""
+var next_stage := 0
 
 var _gold_pill: PanelContainer
 var _time_pill: PanelContainer
@@ -29,7 +31,7 @@ func _ready() -> void:
 	if not Save.has_user():
 		Save.create_user(Save.DEFAULT_NAME)
 	clip_contents = true
-	UI.sky_backdrop(self)
+	UI.lobby_backdrop(self)
 	var root := UI.vbox(0)
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.clip_contents = true
@@ -52,6 +54,10 @@ func _ready() -> void:
 		refresh_top_bar())
 	add_child(timer)
 	show_tab(start_tab)
+	match destination:
+		"mail": open_mailbox.call_deferred()
+		"missions": open_missions.call_deferred()
+		"next": _content.get_child(-1).call_deferred("_open_stage", next_stage)
 	Audio.play_bgm("lobby")
 	# 웹에서 구글 로그인 페이지를 다녀온 결과 (화면보다 먼저 끝났거나, 나중에 끝나거나)
 	Account.login_done.connect(_on_redirect_login)
@@ -104,31 +110,33 @@ func _build_top_bar() -> Control:
 	Account.profile_changed.connect(_refresh_avatar)
 	_refresh_avatar()
 
-	_gold_pill = UI.pill("res://assets/icons/coin.svg", "", UI.GOLD, true)
+	_gold_pill = UI.pill("res://assets/ui/coin.svg", "", UI.GOLD, true)
 	_gold_pill.custom_minimum_size.x = 0
 	row.add_child(_gold_pill)
-	_corp_pill = UI.pill("res://assets/icons/corp_card.svg", "", UI.PURPLE, false)
+	_corp_pill = UI.pill("res://assets/ui/corp.svg", "", UI.PURPLE, false)
 	_corp_pill.custom_minimum_size.x = 72
+	_corp_pill.get_child(0).add_child(UI.label("+", 23, UI.SUCCESS))
 	_corp_pill.gui_input.connect(_on_corp_pill_input)
 	_corp_pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_corp_pill.tooltip_text = "법인카드 (탭하여 광고 충전)"
 	row.add_child(_corp_pill)
-	_time_pill = UI.pill("res://assets/icons/time.svg", "", UI.TEXT, false)
+	_time_pill = UI.pill("res://assets/ui/clock.svg", "", UI.TEXT, false)
 	_time_pill.custom_minimum_size.x = 84
+	_time_pill.get_child(0).add_child(UI.label("+", 23, UI.SUCCESS))
 	_time_pill.gui_input.connect(_on_time_pill_input)
 	_time_pill.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_time_pill.tooltip_text = "시간 (탭하여 광고 충전)"
 	row.add_child(_time_pill)
 
-	var mission_button := _icon_bar_button("res://assets/icons/mission.svg", open_missions, "미션")
+	var mission_button := _icon_bar_button("res://assets/ui/mission.svg", open_missions, "미션")
 	_mission_badge = _badge(mission_button)
 	row.add_child(mission_button)
 
-	_mail_button = _icon_bar_button("res://assets/icons/mail.svg", open_mailbox, "메일")
+	_mail_button = _icon_bar_button("res://assets/ui/mail.svg", open_mailbox, "메일")
 	_mail_badge = _badge(_mail_button)
 	row.add_child(_mail_button)
 
-	var menu := _icon_bar_button("res://assets/menu/menu.svg", open_menu, "메뉴")
+	var menu := _icon_bar_button("res://assets/ui/menu.svg", open_menu, "메뉴")
 	row.add_child(menu)
 	return bar
 
@@ -137,18 +145,21 @@ func _icon_bar_button(icon_path: String, on_pressed: Callable, tip: String) -> B
 	var b := UI.button("", UI.CARD_HI, on_pressed)
 	b.icon = load(icon_path)
 	b.expand_icon = true
-	b.custom_minimum_size = Vector2(48, 48)
-	b.add_theme_constant_override("icon_max_width", 28)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.custom_minimum_size = Vector2(78, 78)
+	UI.recolor_compact(b, UI.CARD, 5)
+	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	b.add_theme_constant_override("icon_max_width", 48)
 	b.tooltip_text = tip
 	return b
 
 
 ## 버튼 오른쪽 위의 빨간 숫자 배지
 func _badge(b: Button) -> Label:
-	var badge := UI.label("", 16, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	var badge := UI.label("", 21, UI.OUTLINE, HORIZONTAL_ALIGNMENT_CENTER)
 	badge.add_theme_stylebox_override("normal", UI.box(UI.DANGER, 10, 2))
-	badge.custom_minimum_size = Vector2(22, 20)
-	badge.position = Vector2(28, -4)
+	badge.custom_minimum_size = Vector2(28, 26)
+	badge.position = Vector2(52, -2)
 	b.add_child(badge)
 	return badge
 
@@ -256,23 +267,24 @@ func _build_nav() -> Control:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 120
 		b.icon = load(TABS[i][1])
+		b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		b.expand_icon = true
 		b.text = TABS[i][0]
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.add_theme_font_size_override("font_size", 22)
-		b.add_theme_constant_override("icon_max_width", 52)
+		b.add_theme_font_size_override("font_size", 24)
+		b.add_theme_constant_override("icon_max_width", 62)
 		b.clip_text = true
 		# 고른 탭은 노란 말랑 버튼으로 툭 튀어나오고, 나머지는 파란 버튼
-		var idle := UI.button_box(UI.CARD, false, 8)
+		var idle := UI.box(UI.PANEL, 18, 8)
 		var active := UI.button_box(UI.GOLD, false, 8)
 		for state in ["normal", "hover", "focus", "disabled"]:
 			b.add_theme_stylebox_override(state, idle)
 		for state in ["pressed", "hover_pressed"]:
 			b.add_theme_stylebox_override(state, active)
 		b.add_theme_color_override("font_color", UI.MUTED)
-		b.add_theme_color_override("font_pressed_color", UI.TEXT)
-		b.add_theme_color_override("font_hover_pressed_color", UI.TEXT)
+		b.add_theme_color_override("font_pressed_color", UI.OUTLINE)
+		b.add_theme_color_override("font_hover_pressed_color", UI.OUTLINE)
 		b.pressed.connect(show_tab.bind(i))
 		b.resized.connect(func(): b.pivot_offset = Vector2(b.size.x / 2, b.size.y))
 		b.pressed.connect(func():
@@ -310,8 +322,7 @@ func show_tab(index: int) -> void:
 
 func open_mailbox() -> void:
 	var list := UI.vbox(12)
-	var scroll := UI.bind_modal_scroll(UI.scroll(list), 560, 560)
-	_fill_mails(list)
+	var scroll := UI.bind_modal_scroll(UI.scroll(list), 560, clampi(Save.user.mails.size() * 235, 235, 560))
 	var actions := UI.hbox(10)
 	var claim_all := UI.button("모두 받기", UI.SUCCESS, func():
 		for mail in Save.user.mails.duplicate():
@@ -319,10 +330,19 @@ func open_mailbox() -> void:
 				Save.claim_mail(mail)
 		refresh_top_bar()
 		_fill_mails(list), 26)
-	var delete := UI.button("받은 메일 삭제", UI.CARD_HI, func():
-		Save.delete_claimed_mails()
-		_fill_mails(list), 26)
-	for b in [claim_all, delete]:
+	var manage := UI.button("메일 관리", UI.CARD_HI, func():
+		var notice := UI.wrap_label("보상을 받은 메일과 안내 메일을 삭제할까요?\n삭제하면 광고 추가 보상도 받을 수 없습니다.\n아직 받지 않은 기본 보상은 유지됩니다.", 25, UI.TEXT)
+		UI.modal("메일 관리", notice, [["취소", UI.CARD_HI], ["삭제", UI.DANGER, func():
+			Save.delete_claimed_mails()
+			_fill_mails(list)]], self), 26)
+	var update_actions := func():
+		var count := Save.unclaimed_mail_count()
+		claim_all.visible = count > 1
+		manage.visible = Save.user.mails.size() > count
+		actions.visible = claim_all.visible or manage.visible
+	list.set_meta("refresh_actions", update_actions)
+	_fill_mails(list)
+	for b in [claim_all, manage]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 76
 		actions.add_child(b)
@@ -352,6 +372,9 @@ func _mail_ad(mail: Dictionary, list: VBoxContainer) -> void:
 
 
 func _fill_mails(list: VBoxContainer) -> void:
+	if not is_instance_valid(list):
+		return
+	list.get_meta("refresh_actions").call()
 	_clear_box(list)
 	if Save.user.mails.is_empty():
 		list.add_child(UI.label("받은 메일이 없습니다.", 28, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
@@ -371,7 +394,7 @@ func _fill_mails(list: VBoxContainer) -> void:
 			var actions := UI.vbox(6)
 			if claimable:
 				var b := UI.button("받기", UI.SUCCESS, _mail_claim.bind(item, list), 22)
-				b.custom_minimum_size = Vector2(120, 56)
+				b.custom_minimum_size = Vector2(132, 74)
 				actions.add_child(b)
 			else:
 				var done := UI.button("받음", UI.CARD_HI, Callable(), 22)
@@ -379,7 +402,7 @@ func _fill_mails(list: VBoxContainer) -> void:
 				done.custom_minimum_size = Vector2(120, 56)
 				actions.add_child(done)
 				if not item.get("ad_bonus", false):
-					var ad_b := UI.button("광고 +50%", UI.GOLD, _mail_ad.bind(item, list), 20)
+					var ad_b := UI.button("광고 +50%", UI.PURPLE, _mail_ad.bind(item, list), 20)
 					ad_b.custom_minimum_size = Vector2(120, 52)
 					actions.add_child(ad_b)
 				else:
@@ -394,7 +417,7 @@ func _fill_mails(list: VBoxContainer) -> void:
 				rewards.add_child(UI.coin_row(str(int(item.gold)), 24))
 			if int(item.time) > 0:
 				var t := UI.hbox(6)
-				t.add_child(UI.icon("res://assets/icons/time.svg", 24))
+				t.add_child(UI.icon("res://assets/ui/clock.svg", 24))
 				t.add_child(UI.label("시간 %d" % int(item.time), 24, Color("7fd3ff")))
 				rewards.add_child(t)
 			v.add_child(rewards)
@@ -431,11 +454,11 @@ func open_missions() -> void:
 
 
 func _clear_box(list: VBoxContainer) -> void:
-	# queue_free 는 프레임 끝까지 남아서 옛 받기 버튼이 새 카드와 겹친다
+	# 기존 카드는 즉시 분리하고 버튼 신호 처리가 끝난 뒤 해제한다.
 	while list.get_child_count() > 0:
 		var child := list.get_child(list.get_child_count() - 1)
 		list.remove_child(child)
-		child.free()
+		child.queue_free()
 
 
 func _fill_daily(list: VBoxContainer) -> void:
@@ -443,7 +466,9 @@ func _fill_daily(list: VBoxContainer) -> void:
 	var left := Missions.seconds_until_reset()
 	list.add_child(UI.label("매일 자정에 새 미션 (%d시간 %d분 남음)" % [left / 3600, left % 3600 / 60], 24, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var d := Missions.daily(Save.user)
-	for m: Dictionary in d.missions:
+	var sorted: Array = d.missions.duplicate()
+	sorted.sort_custom(func(a, b): return Missions.daily_done(a) and not a.claimed and (b.claimed or not Missions.daily_done(b)))
+	for m: Dictionary in sorted:
 		var mission: Dictionary = m
 		var def := Missions.daily_def(mission.id)
 		var state := "claimed" if mission.claimed else ("ready" if Missions.daily_done(mission) else "progress")
@@ -576,7 +601,7 @@ func _mission_card(title: String, sub: String, value: int, goal: int, gold: int,
 		info.add_child(UI.coin_row(str(gold), 22))
 	if time > 0:
 		var t := UI.hbox(6)
-		t.add_child(UI.icon("res://assets/icons/time.svg", 22))
+		t.add_child(UI.icon("res://assets/ui/clock.svg", 22))
 		t.add_child(UI.label("시간 %d" % time, 22, Color("7fd3ff")))
 		info.add_child(t)
 	v.add_child(info)
@@ -588,15 +613,7 @@ func _mission_card(title: String, sub: String, value: int, goal: int, gold: int,
 		b.custom_minimum_size = Vector2(120, 64)
 		col.add_child(b)
 	elif state == "claimed":
-		var done := UI.button("완료", UI.CARD_HI, Callable(), 24)
-		done.disabled = true
-		done.custom_minimum_size = Vector2(120, 64)
-		col.add_child(done)
-	else:
-		var wait := UI.button("진행 중", UI.CARD_HI, Callable(), 24)
-		wait.disabled = true
-		wait.custom_minimum_size = Vector2(120, 64)
-		col.add_child(wait)
+		col.add_child(UI.label("수령 완료", 22, UI.SUCCESS))
 	var can_show_ad := ad_ready and state != "progress" and on_ad.is_valid()
 	if can_show_ad:
 		var ad_b := UI.button("광고 +50%", UI.GOLD, on_ad, 20)
@@ -627,19 +644,30 @@ func open_menu() -> void:
 			UI.close_modal(ctx.modal)
 			_change_nickname()],
 		["설정", UI.PRIMARY, _open_settings],
-		["세이브 내보내기", UI.PRIMARY, _export_save],
-		["세이브 가져오기", UI.PRIMARY, func():
+		["데이터 관리", UI.CARD_HI, func():
 			UI.close_modal(ctx.modal)
-			_import_save()],
-		["데이터 초기화", UI.DANGER, func():
-			UI.close_modal(ctx.modal)
-			_confirm_reset()],
+			_open_data_menu()],
 	]
-	for item in items:
-		var b := UI.button(item[0], item[1], item[2])
+	var icons := ["staff", "cup", "mission", "menu", "safe"]
+	for i in items.size():
+		var item: Array = items[i]
+		var b := UI.button(item[0], UI.CARD if i < 3 else item[1], item[2])
+		UI.decorate(b, icons[i], 48)
 		b.custom_minimum_size.y = 86
 		v.add_child(b)
 	ctx.modal = UI.modal("메뉴", v, [["닫기", UI.CARD_HI]], self)
+
+
+func _open_data_menu() -> void:
+	var v := UI.vbox(16)
+	var ctx := {}
+	v.add_child(UI.button("세이브 내보내기", UI.PRIMARY, _export_save))
+	v.add_child(UI.button("세이브 가져오기", UI.CARD, func():
+		UI.close_modal(ctx.modal)
+		_import_save()))
+	v.add_child(UI.wrap_label("초기화하기 전에 진행 기록을 내보내 보관하세요.", 23))
+	v.add_child(UI.button("데이터 초기화", UI.DANGER, _confirm_reset))
+	ctx.modal = UI.modal("데이터 관리", v, [["닫기", UI.CARD_HI]], self)
 
 
 func _open_records() -> void:
@@ -650,6 +678,8 @@ func _open_records() -> void:
 	grid.add_child(UI.label("스테이지", 26, UI.GOLD))
 	grid.add_child(UI.label("최고 점수", 26, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT))
 	for id in range(1, StageDefs.COUNT + 1):
+		if StageDefs.is_endless(id):
+			continue
 		var cleared: bool = id <= Save.user.max_cleared
 		grid.add_child(UI.label("%d. %s%s" % [id, StageDefs.STAGES[id].name, "  (클리어)" if cleared else ""], 26,
 				UI.SUCCESS if cleared else UI.TEXT))
@@ -666,6 +696,10 @@ func _open_records() -> void:
 	v.add_child(box)
 	v.add_child(UI.label("플레이 %d회 / 승리 %d회 (%d%%)\n최고 점수 %d" % [played, won, rate, Save.user.high_score], 28,
 			UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
+	if played == 0:
+		v.add_child(UI.wrap_label("입사 첫 주에 도전해 첫 기록을 남겨 보세요.", 25, UI.GOLD))
+	else:
+		v.add_child(UI.label("무한 야근  /  최고 %d라운드" % Save.user.round_best, 26, UI.GOLD))
 	UI.modal("내 기록", v, [["닫기", UI.CARD_HI]], self)
 
 
@@ -685,8 +719,11 @@ func _open_profile() -> void:
 			cleared += 1
 	var v := UI.vbox(16)
 	var info := UI.panel(UI.CARD, 16, 20)
-	info.add_child(UI.label("닉네임: %s\n스테이지 클리어: %d / %d\n무한 야근 최고 라운드: %d\n플레이 %d회 / 승리 %d회\n보유 골드: %d\n직원 레벨 합계: %d" % [
-			u.name, cleared, total, u.round_best, u.games_played, u.games_won, u.gold, level_sum], 26))
+	var badge := UI.hbox(16)
+	info.add_child(badge)
+	badge.add_child(UI.icon(GameData.asset(GameData.towers["tower_hr1"].towerSpritePath), 116))
+	badge.add_child(UI.wrap_label("사원증  /  %s\n스테이지 클리어: %d / %d\n무한 야근 최고 라운드: %d\n플레이 %d회 / 승리 %d회\n보유 골드: %d\n직원 레벨 합계: %d" % [
+			u.name, cleared, total, u.round_best, u.games_played, u.games_won, u.gold, level_sum], 25, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
 	v.add_child(info)
 	var box := UI.panel(UI.CARD, 16, 20)
 	var bv := UI.vbox(12)
@@ -717,7 +754,7 @@ func _open_profile() -> void:
 				], self)],
 		]
 	else:
-		status.text = "구글 계정을 연동하면 진행 상황이 클라우드에 저장되어 다른 기기에서도 이어서 할 수 있습니다."
+		status.text = "현재 이 기기에 저장됩니다. 구글 계정을 연동하면 다른 기기에서도 이어서 플레이할 수 있습니다."
 		specs = [["구글 계정 연동", UI.SUCCESS, func():
 			UI.close_modal(ctx.modal)
 			_start_login()]]
@@ -817,30 +854,33 @@ func _change_nickname() -> void:
 
 func _open_settings() -> void:
 	var v := UI.vbox(18)
-	var speed_button := UI.button("", UI.PRIMARY)
-	speed_button.custom_minimum_size.y = 86
-	var refresh := func(): speed_button.text = "게임 속도: x%d" % int(Save.game_speed())
-	speed_button.pressed.connect(func():
-		var cur := Save.game_speed()
-		var next := 1.0
-		if cur < 1.5:
-			next = 2.0
-		elif cur < 2.5:
-			next = 3.0
-		Save.set_game_speed(next)
-		refresh.call())
-	refresh.call()
-	v.add_child(speed_button)
-	# 이펙트 품질: 렉이 심하면 최소화/끄기로 바꾼다
-	var quality_button := UI.button("", UI.PRIMARY)
-	quality_button.custom_minimum_size.y = 86
-	var quality_refresh := func(): quality_button.text = "이펙트: %s" % Save.effect_quality_label()
-	quality_button.pressed.connect(func():
-		Save.cycle_effect_quality()
-		quality_refresh.call())
+	v.add_child(UI.label("플레이  /  기본 배속", 27, UI.GOLD))
+	var speeds := UI.hbox(8)
+	v.add_child(speeds)
+	for speed in [1, 2, 3]:
+		var b := UI.button("x%d" % speed, UI.PRIMARY if speed == int(Save.game_speed()) else UI.CARD)
+		b.custom_minimum_size.y = 76
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func():
+			Save.set_game_speed(speed)
+			for item in speeds.get_children():
+				UI.recolor(item, UI.PRIMARY if item == b else UI.CARD))
+		speeds.add_child(b)
+	v.add_child(UI.label("그래픽  /  이펙트", 27, UI.GOLD))
+	var qualities := UI.hbox(8)
+	v.add_child(qualities)
+	var quality_refresh := func():
+		for item in qualities.get_children():
+			UI.recolor(item, UI.PRIMARY if item.get_meta("quality") == Save.effect_quality() else UI.CARD)
+	for quality in Save.FX_ORDER:
+		var b := UI.button(Save.effect_quality_label(quality), UI.CARD, func():
+			Save.set_effect_quality(quality)
+			quality_refresh.call(), 26)
+		b.set_meta("quality", quality)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 76
+		qualities.add_child(b)
 	quality_refresh.call()
-	v.add_child(quality_button)
-	v.add_child(UI.wrap_label("켜기 > 최소화 > 끄기 순으로 바뀝니다. 최소화는 파티클/화면흔들림을 줄이고, 끄기는 연출을 모두 끕니다.", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	# 스킬 이펙트 진하기: 낮출수록 이펙트 뒤의 직원과 적이 잘 보인다
 	var fx_label := UI.label("", 26)
 	var fx_slider := HSlider.new()
@@ -874,6 +914,7 @@ func _open_settings() -> void:
 		UI.toast("저사양 프리셋을 적용했습니다.", UI.GOLD))
 	v.add_child(low_btn)
 	v.add_child(UI.wrap_label("저사양: 이펙트 끄기 + 투사체 히트 생략 + 데미지 숫자 합치기 강화", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	v.add_child(UI.label("소리  /  음량", 27, UI.GOLD))
 	var mute_btn := UI.button("", UI.PRIMARY)
 	mute_btn.custom_minimum_size.y = 72
 	var mute_refresh := func(): mute_btn.text = "전체 소리: %s" % ("끔" if Save.audio_muted() else "켬")
@@ -933,8 +974,7 @@ func _import_save() -> void:
 				UI.toast(err, UI.DANGER)
 			else:
 				UI.toast("세이브를 불러왔습니다.", UI.SUCCESS)
-				_refresh_avatar()
-				show_tab(0)],
+				UI.go("res://scenes/main.tscn")],
 	], self)
 
 

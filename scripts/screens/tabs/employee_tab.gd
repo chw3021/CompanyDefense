@@ -5,11 +5,20 @@ var main
 var _grid: GridContainer
 var _filter := ""
 var _filter_buttons := {}
+var _sort := 0
+var _sort_button: Button
+var _summary: Label
 
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 14)
-	add_child(UI.label("직원", 44, UI.TEXT))
+	var header := UI.heading("직원 도감")
+	_summary = UI.label("", 24, UI.MUTED)
+	header.add_child(_summary)
+	_sort_button = UI.button("기본순", UI.CARD_HI, _sort_next, 24)
+	_sort_button.custom_minimum_size = Vector2(160, 72)
+	header.add_child(_sort_button)
+	add_child(header)
 	var filters := UI.hbox(8)
 	filters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for pair in [["", "전체"], ["hr", "인사"], ["dv", "개발"], ["sl", "영업"]]:
@@ -46,7 +55,30 @@ func _catalog(team_filter: String) -> Array[String]:
 	return out
 
 
+func _sort_next() -> void:
+	_sort = (_sort + 1) % 4
+	_sort_button.text = ["기본순", "레벨순", "등급순", "강화 가능순"][_sort]
+	_set_filter(_filter)
+
+
+func _can_level(id: String) -> bool:
+	if not GameData.tower_ids.has(id):
+		return false
+	var level: int = Save.user.towers[id]
+	return level < GameData.MAX_TOWER_LEVEL and Save.gold() >= GameData.tower_upgrade_cost(GameData.towers[id], level)
+
+
+func _rank(id: String) -> int:
+	match _sort:
+		1: return int(Save.user.towers[GameData.level_source(id)])
+		2: return int(GameData.towers[id].towerGrade)
+		3: return int(_can_level(id))
+	return 0
+
+
 func _set_filter(team: String) -> void:
+	if team != _filter:
+		_grid.get_parent().scroll_vertical = 0
 	_filter = team
 	# 고른 필터는 그 팀 색 (전체는 노랑)
 	for key in _filter_buttons:
@@ -54,7 +86,12 @@ func _set_filter(team: String) -> void:
 		UI.recolor(_filter_buttons[key], on_color if key == team else UI.CARD)
 	for child in _grid.get_children():
 		child.queue_free()
-	for id in _catalog(team):
+	var ids := _catalog(team)
+	if _sort > 0:
+		ids.sort_custom(func(a, b): return _rank(a) > _rank(b) if _rank(a) != _rank(b) else a < b)
+	var unlocked := ids.filter(func(id): return not GameData.MYTHICS.has(id) or GameData.mythic_unlocked(Save.user, id))
+	_summary.text = "해금  %d / %d" % [unlocked.size(), ids.size()]
+	for id in ids:
 		_grid.add_child(_card(id))
 
 
@@ -63,7 +100,7 @@ func _card(id: String) -> Control:
 	var t: Dictionary = GameData.towers[id]
 	var locked := GameData.MYTHICS.has(id) and not GameData.mythic_unlocked(Save.user, id)
 	var grade_color := GameData.tower_color(t)
-	var parts := UI.card_button(grade_color.darkened(0.15) if not locked else UI.LINE, _open.bind(id))
+	var parts := UI.card_button(UI.CARD.lerp(grade_color, 0.22) if not locked else UI.PANEL, _open.bind(id))
 	var b: Button = parts[0]
 	var v: VBoxContainer = parts[1]
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -73,10 +110,14 @@ func _card(id: String) -> Control:
 	var portrait := UI.icon(GameData.asset(t.towerSpritePath), 140)
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	frame.add_child(portrait)
+	var border := UI.box(Color(GameData.TEAM_COLORS[t.team]).lerp(Color.WHITE, 0.75), 17, 6)
+	border.border_color = grade_color
+	border.set_border_width_all(5)
+	frame.add_theme_stylebox_override("panel", border)
 	if locked:
 		portrait.modulate = Color(0.1, 0.12, 0.25, 0.85)
 		var p := GameData.mythic_progress(Save.user, id)
-		var lock := UI.label("잠김\n%d/%d명" % [p[0], p[1]], 26, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+		var lock := UI.outlined("잠김\n%d/%d명" % [p[0], p[1]], 26, UI.TEXT, 6)
 		lock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		frame.add_child(lock)
 	v.add_child(frame)
@@ -87,7 +128,7 @@ func _card(id: String) -> Control:
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 등급 리본: 진한 외곽선 두른 등급 색 알약
-	var ribbon := UI.label(GameData.grade_label(t), 20, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	var ribbon := UI.outlined(GameData.grade_label(t), 20, UI.TEXT, 4)
 	var rb := UI.box(grade_color, 12, 0)
 	rb.border_color = UI.OUTLINE
 	rb.set_border_width_all(2)
@@ -96,9 +137,11 @@ func _card(id: String) -> Control:
 	ribbon.add_theme_stylebox_override("normal", rb)
 	info.add_child(ribbon)
 	if locked:
-		info.add_child(UI.label("해금 필요", 20, UI.DANGER))
+		info.add_child(UI.icon_texture(UI.symbol("lock"), 26))
 	else:
 		info.add_child(UI.label("Lv.%d" % Save.user.towers[GameData.level_source(id)], 22, UI.GOLD))
+	if _can_level(id):
+			info.add_child(UI.icon_texture(UI.symbol("promote"), 26))
 	v.add_child(info)
 	return b
 
@@ -134,7 +177,7 @@ func _open(id: String) -> void:
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	info.add_child(UI.wrap_label("%s팀 / %s" % [GameData.team_name(t.team), GameData.grade_label(t)], 26,
-			GameData.tower_color(t), HORIZONTAL_ALIGNMENT_LEFT))
+			GameData.tower_color(t).lightened(0.4), HORIZONTAL_ALIGNMENT_LEFT))
 	var level_label := UI.label("", 30)
 	info.add_child(level_label)
 	var stats := UI.wrap_label("", 22, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT)
@@ -153,7 +196,7 @@ func _open(id: String) -> void:
 		var skill_icon := UI.icon(GameData.asset(skill_img), 52)
 		skill_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		skill_head.add_child(skill_icon)
-	var skill_title := UI.label("스킬 " + str(skill.get("skillName", "")), 28, UI.GOLD)
+	var skill_title := UI.label("스킬  /  " + str(skill.get("skillName", "")), 28, UI.GOLD)
 	skill_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	skill_title.clip_text = true
 	skill_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -173,26 +216,37 @@ func _open(id: String) -> void:
 		UI.modal(t.towerName, UI.bind_modal_scroll(UI.scroll(v)), [["닫기", UI.CARD_HI]], main)
 		return
 
+	var next_stats := UI.wrap_label("", 23, UI.SUCCESS)
+	v.add_child(next_stats)
 	var level_up := UI.hold_button("", UI.SUCCESS, Callable(), 26)
 	level_up.custom_minimum_size.y = 84
 	level_up.clip_text = true
 	UI.recolor_compact(level_up, UI.SUCCESS, 10)
 	v.add_child(level_up)
+	var expense := UI.wrap_label("", 22, UI.GOLD)
+	v.add_child(expense)
+	var spending := {"gold": 0}
+	v.add_child(UI.wrap_label("초상화를 눌러 확대  /  레벨 업을 길게 눌러 연속 강화", 21))
 	var refresh := func():
 		var level: int = Save.user.towers[id]
 		var maxed := level >= GameData.MAX_TOWER_LEVEL
 		level_label.text = "레벨 %d%s" % [level, " (최대)" if maxed else ""]
 		stats.text = stats_text(id, level)
+		next_stats.text = "" if maxed else "다음 레벨  /  " + stats_text(id, level + 1).get_slice("\n", 0)
+		expense.text = "보유 골드 %d" % Save.gold() if spending.gold == 0 else "강화 지출 %d  /  남은 골드 %d" % [spending.gold, Save.gold()]
 		level_up.disabled = maxed
 		level_up.text = "최대 레벨" if maxed else "레벨 업 (%d 골드)" % GameData.tower_upgrade_cost(t, level)
 	level_up.action = func() -> bool:
 		var level: int = Save.user.towers[id]
 		if level >= GameData.MAX_TOWER_LEVEL:
 			return false
-		if not Save.spend_gold(GameData.tower_upgrade_cost(t, level)):
+		var cost := GameData.tower_upgrade_cost(t, level)
+		if not Save.spend_gold(cost):
 			UI.toast("골드가 부족합니다", UI.DANGER)
 			return false
+		spending.gold += cost
 		Save.user.towers[id] = level + 1
+		UI.celebrate(portrait)
 		Save.save()
 		refresh.call()
 		_set_filter(_filter)

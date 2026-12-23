@@ -340,7 +340,7 @@ const SHOP_ITEMS := [
 			"icon": "res://assets/icons/corp_card.svg", "accent": "purple"},
 	{"id": "pass_prem", "name": "프리미엄 출근 패스", "desc": "유료 패스 트랙 해금 + 즉시 보너스", "cost_corp": 15, "unlock_pass": true,
 			"icon": "res://assets/icons/pass_premium.svg", "accent": "purple"},
-	{"id": "no_banner", "name": "모든 광고 제거", "desc": "배너·보상형 광고를 모두 제거합니다 (보상은 바로 지급)", "cost_corp": 50, "no_ads": true,
+	{"id": "no_banner", "name": "모든 광고 제거", "desc": "배너와 보상형 광고 제거 / 보상 즉시 지급", "cost_corp": 50, "no_ads": true,
 			"icon": "res://assets/icons/cancel.svg", "accent": "danger"},
 ]
 
