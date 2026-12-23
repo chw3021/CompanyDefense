@@ -2,8 +2,10 @@
 extends Control
 
 const MAP_CELL := 72.0
+const SAVE_INTERVAL_MS := 3000
 
 var stage_id := 1
+var resume_data := {}
 var battle: Battle
 var view: BattleView
 
@@ -37,13 +39,23 @@ var _setup_bar: PanelContainer  # 일시정지/정비 중 맵 위 중앙 모달 
 var _setup_label: Label
 var _last_life := 0
 var _revive_from_give_up := false
+var _web_background: JavaScriptObject
+var _next_save_ms := 0
+var _save_failed := false
+var _save_dirty := false
+var _leaving := false
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	clip_contents = true
 	battle = Battle.new()
-	battle.setup(stage_id, MAP_CELL)
+	var resuming := not resume_data.is_empty()
+	battle.setup(stage_id, MAP_CELL, resuming)
+	if resuming:
+		EndlessRun.restore(battle, resume_data)
+		_revive_from_give_up = resume_data.from_give_up
+		resume_data = {}
 	add_child(battle)
 	_build()
 	battle.hud_changed.connect(_refresh_hud)
@@ -57,20 +69,88 @@ func _ready() -> void:
 	battle.rest_started.connect(func(_reason: String): _refresh_setup_bar())
 	battle.rest_ended.connect(_refresh_setup_bar)
 	battle.revive_offered.connect(_on_revive_offered)
-	Ads.set_live_battle(true)
+	Ads.set_live_battle(not battle.revive_pending)
 	Audio.play_stage_bgm(stage_id)
 	_last_life = battle.life
 	_refresh_hud()
-	_show_banner()
+	if resuming:
+		_on_tower_selected(battle.selected)
+		if battle.revive_pending:
+			_show_revive_modal()
+	else:
+		_show_banner()
+	if battle.endless:
+		battle.hud_changed.connect(func(): _save_dirty = true)
+		battle.wave_started.connect(func(_index: int): _save_run.call_deferred())
+		battle.rest_started.connect(func(_reason: String): _save_run.call_deferred())
+		_save_run()
+	if OS.has_feature("web"):
+		_web_background = JavaScriptBridge.create_callback(_on_web_background)
+		JavaScriptBridge.get_interface("document").addEventListener("visibilitychange", _web_background)
+		for event in ["blur", "pagehide"]:
+			JavaScriptBridge.get_interface("window").addEventListener(event, _web_background)
+		if JavaScriptBridge.get_interface("document").hidden:
+			_background()
 
 
 func _exit_tree() -> void:
+	if _web_background:
+		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange", _web_background)
+		for event in ["blur", "pagehide"]:
+			JavaScriptBridge.get_interface("window").removeEventListener(event, _web_background)
 	Ads.set_live_battle(false)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_toggle_pause()
+	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_background()
+
+
+func _on_web_background(args: Array) -> void:
+	if args[0].type != "visibilitychange" or JavaScriptBridge.get_interface("document").hidden:
+		_background()
+
+
+func _background() -> void:
+	if _wave_button == null or _leaving or battle.finished:
+		return
+	UI.cancel_holds.emit()
+	view.cancel_drag()
+	if not battle.setup_frozen() and not battle.revive_pending:
+		battle.paused = true
+		_refresh_hud()
+	_save_run()
+
+
+func _save_run() -> bool:
+	if _leaving or battle.finished or not battle.endless:
+		return false
+	_next_save_ms = Time.get_ticks_msec() + SAVE_INTERVAL_MS
+	var ok := EndlessRun.write(battle, _revive_from_give_up)
+	if not ok and not _save_failed:
+		UI.toast("이어하기 저장 실패. 기기의 저장 공간과 권한을 확인해 주세요.", UI.WARN)
+	_save_failed = not ok
+	_save_dirty = not ok
+	return ok
+
+
+func _save_and_leave() -> void:
+	if _save_run():
+		_leaving = true
+		UI.go("res://scenes/main.tscn")
+	elif _save_failed:
+		UI.toast("저장할 수 없어 전투에 머무릅니다.", UI.WARN)
+
+
+func _abandon() -> void:
+	_leaving = true
+	if battle.endless:
+		EndlessRun.clear()
+	Ads.set_live_battle(false)
+	battle.flush_session()
+	UI.go("res://scenes/main.tscn")
 
 
 # ------------------------------------------------------------------ 레이아웃
@@ -319,6 +399,11 @@ func _build_setup_overlay() -> void:
 	rest_coin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UI.recolor_compact(rest_coin, UI.GOLD, 8)
 	setup_row.add_child(rest_coin)
+	if battle.endless:
+		var leave := UI.button("저장 후 나가기", UI.PRIMARY, _save_and_leave, 20)
+		leave.custom_minimum_size = Vector2(150, 56)
+		UI.recolor_compact(leave, UI.PRIMARY, 8)
+		setup_row.add_child(leave)
 	var give_up := UI.button("포기", UI.DANGER, _confirm_give_up, 22)
 	give_up.custom_minimum_size = Vector2(0, 56)
 	give_up.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -815,6 +900,9 @@ func _refresh_hud() -> void:
 
 
 func _process(_delta: float) -> void:
+	if battle.endless and not _leaving and not battle.finished and Time.get_ticks_msec() >= _next_save_ms:
+		if _save_dirty or (battle.wave_running and not battle.setup_frozen()):
+			_save_run()
 	# 공격 속도 버프 등으로 바뀌는 능력치를 카드에 계속 반영
 	if _card.visible and battle.selected:
 		_fill_stats(battle.selected)
@@ -1011,6 +1099,7 @@ func _toggle_pause() -> void:
 	battle.paused = true
 	_refresh_setup_bar()
 	_refresh_hud()
+	_save_run()
 	# 맵을 가리지 않도록 전체 모달 대신 안내만. 포기는 하단 바에서
 	battle.message.emit("일시정지 - 배치를 수정할 수 있습니다", UI.WARN)
 
@@ -1037,9 +1126,7 @@ func _confirm_give_up() -> void:
 			if battle.can_offer_revive():
 				_offer_revive_from_give_up()
 			else:
-				Ads.set_live_battle(false)
-				battle.flush_session()
-				UI.go("res://scenes/main.tscn")],
+				_abandon()],
 	], self, false)
 
 
@@ -1054,6 +1141,7 @@ func _buy_rest_coin() -> void:
 		UI.toast("법인카드가 부족합니다. 로비에서 광고로 충전할 수 있습니다.", UI.WARN)
 		return
 	battle.buy_rest_coin_bonus()
+	_save_run()
 	_refresh_setup_bar()
 	_refresh_hud()
 
@@ -1143,15 +1231,13 @@ func _offer_revive_from_give_up() -> void:
 
 
 func _show_revive_modal() -> void:
+	_save_run()
 	var body := UI.vbox(12)
 	body.add_child(UI.label("광고를 보면 한 번 더 이어갈 수 있습니다.\n(판당 1회)", 28, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	UI.modal("비상 예산 투입", body, [
 		["그만두기", UI.CARD_HI, func():
 			if _revive_from_give_up:
-				Ads.set_live_battle(false)
-				battle.revive_pending = false
-				battle.flush_session()
-				UI.go("res://scenes/main.tscn")
+				_abandon()
 			else:
 				battle.decline_revive()],
 		["광고 보고 이어하기", UI.SUCCESS, func():
@@ -1166,6 +1252,7 @@ func _try_revive_ad() -> void:
 		return
 	_revive_from_give_up = false
 	battle.accept_revive()
+	_save_run()
 	Ads.set_live_battle(true)
 	_refresh_hud()
 	UI.toast("부활했습니다!", UI.SUCCESS)
@@ -1174,6 +1261,8 @@ func _try_revive_ad() -> void:
 # ------------------------------------------------------------------ 종료
 
 func _on_game_over(won: bool, summary: Dictionary) -> void:
+	if battle.endless:
+		EndlessRun.clear()
 	Ads.set_live_battle(false)
 	if won:
 		Audio.win()

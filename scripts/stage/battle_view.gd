@@ -1377,6 +1377,13 @@ func _draw_drag() -> void:
 
 # ------------------------------------------------------------------ 입력
 
+func cancel_drag() -> void:
+	_press_tower = null
+	_dragging = false
+	_hover_target = null
+	_hover_desk = Vector2i(-1, -1)
+
+
 ## 맵 영역(Control)의 gui_input 에 연결된다. 화면 Control 이 터치를 먼저 가져가므로
 ## _unhandled_input 으로는 받을 수 없다. 이 노드는 맵 영역의 (0, 0) 에 있어서 좌표가 같다.
 ## 일시정지/정비 중에도 배치/승진/이동은 받는다 (시뮬만 멈춤).
@@ -1415,10 +1422,7 @@ func handle_input(event: InputEvent) -> void:
 					battle.message.emit("이동 쿨타임: %d웨이브 남음" % _press_tower.reposition_cd, UI.WARN)
 			else:
 				battle.select(null if battle.selected == _press_tower else _press_tower)
-			_press_tower = null
-			_dragging = false
-			_hover_target = null
-			_hover_desk = Vector2i(-1, -1)
+			cancel_drag()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and _press_tower != null:
 		_drag_pos = local

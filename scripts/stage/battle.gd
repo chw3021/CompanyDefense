@@ -86,14 +86,14 @@ var wave_running := false
 var _pending: Array = []     # 이번 웨이브에서 아직 안 나온 적 [[type, hp], ...]
 var _spawn_delay := 1.0
 var _since_spawn := 0.0
-var _tasks: Array = []       # [{left, interval, repeats, fn}]
+var _tasks: Array = []       # 남은 시간, 효과 종류, 대상과 수치
 var _time := 0.0
 ## 이번 판 기록 (끝날 때 Save.record_session 으로 미션/업적에 반영)
 const NEW_SESSION := {"kills": 0, "boss_kills": 0, "merges": 0, "hires": 0, "skills": 0, "max_grade": 1, "mythics": 0, "damage": 0}
 var session := NEW_SESSION.duplicate()
 
 
-func setup(p_stage_id: int, cell_size: float) -> void:
+func setup(p_stage_id: int, cell_size: float, resuming := false) -> void:
 	stage_id = p_stage_id
 	def = StageDefs.STAGES[stage_id]
 	endless = StageDefs.is_endless(stage_id)
@@ -103,7 +103,6 @@ func setup(p_stage_id: int, cell_size: float) -> void:
 	cell = cell_size
 	map = def.map
 	target_mode = Save.target_mode()
-	_init_rng()
 	for wp in StageDefs.waypoints(map):
 		path.append(cell_center(wp))
 	for row in map.size():
@@ -116,9 +115,12 @@ func setup(p_stage_id: int, cell_size: float) -> void:
 		has_boss_room = true
 		for c in boss_cells:
 			boss_room += cell_center(c) / boss_cells.size()
+	speed = Save.game_speed()
+	if resuming:
+		return  # 이어하기는 저장된 능력치를 쓰고 다음 판의 시드와 시작 보너스를 소비하지 않는다.
+	_init_rng()
 	var user: Dictionary = Save.user
 	coins = int(def.start_coins) + GameData.start_coin_bonus(user) + Save.take_pending_start_coin_bonus()
-	speed = Save.game_speed()
 	for tower_id in GameData.tower_ids:
 		var level: int = user.get("towers", {}).get(tower_id, 1)
 		var team: String = GameData.towers[tower_id].team
@@ -1005,21 +1007,27 @@ func _update_effects(dt: float) -> void:
 
 # ------------------------------------------------------------------ 스케줄러 (게임 시간 기준)
 
-func schedule(delay: float, fn: Callable) -> void:
-	_tasks.append({"left": delay, "interval": 0.0, "repeats": 1, "fn": fn})
-
-
-## interval 초마다 times 번 실행 (첫 실행은 interval 뒤)
-func schedule_repeating(interval: float, times: int, fn: Callable) -> void:
+## 저장 후에도 효과가 제때 끝나도록 콜백 대신 효과와 대상을 기록한다.
+func schedule_effect(kind: String, targets: Array, interval: float, a: float, b := 0.0, times := 1) -> void:
 	if times > 0:
-		_tasks.append({"left": interval, "interval": interval, "repeats": times, "fn": fn})
+		_tasks.append({"left": interval, "interval": interval, "repeats": times,
+				"kind": kind, "targets": targets, "a": a, "b": b})
 
 
 func _run_tasks(dt: float) -> void:
 	for task in _tasks.duplicate():
 		task.left -= dt
 		if task.left <= 0:
-			task.fn.call()
+			for target in task.targets:
+				match task.kind:
+					"damage":
+						target.damage(task.a, task.b)
+					"defense":
+						target.pdef += task.a
+						target.mdef += task.b
+					"attack_buff", "speed_buff", "cooldown_reduction":
+						target[task.kind] -= task.a
+						target.recalculate()
 			task.repeats -= 1
 			if task.repeats > 0:
 				task.left += task.interval

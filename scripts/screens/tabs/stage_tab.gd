@@ -19,6 +19,11 @@ func _ready() -> void:
 	rank_btn.custom_minimum_size = Vector2(150, 56)
 	header.add_child(rank_btn)
 	add_child(header)
+	var run := EndlessRun.read()
+	if not run.is_empty():
+		var resume := UI.button("무한 야근 이어하기  (%d라운드)" % (run.wave_index + 1), UI.SUCCESS, _resume_run, 28)
+		resume.custom_minimum_size.y = 76
+		add_child(resume)
 	var list := UI.vbox(16)
 	add_child(UI.scroll(list))
 	for id in range(1, StageDefs.COUNT + 1):
@@ -123,6 +128,31 @@ func _stage_card(id: int) -> Control:
 func _open_stage(id: int) -> void:
 	if not Save.is_stage_unlocked(id):
 		return
+	if StageDefs.is_endless(id):
+		var run := EndlessRun.read()
+		if not run.is_empty():
+			var info := UI.label("%d라운드  /  직원 %d명  /  코인 %d\n새 판을 시작하면 저장된 전투가 사라집니다." % [
+					run.wave_index + 1, run.towers.size(), run.coins], 25, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+			UI.modal("무한 야근", info, [
+				["취소", UI.CARD_HI],
+				["새로 시작", UI.DANGER, _open_new_stage.bind(id)],
+				["이어하기", UI.SUCCESS, _resume_run],
+			], main)
+			return
+	_open_new_stage(id)
+
+
+func _resume_run() -> void:
+	var run := EndlessRun.read()
+	if run.is_empty():
+		UI.toast("저장된 전투를 불러올 수 없습니다.", UI.WARN)
+		return
+	UI.go("res://scenes/stage.tscn", func(scene):
+		scene.stage_id = run.stage_id
+		scene.resume_data = run)
+
+
+func _open_new_stage(id: int) -> void:
 	var body := UI.vbox(12)
 	if StageDefs.is_endless(id):
 		body.add_child(UI.endless_rest_option())

@@ -69,9 +69,7 @@ func _shot(tower: Tower, target: Enemy, physical: float, magic: float) -> void:
 
 ## interval 초마다 times 번 피해 (도트 피해)
 func _dot(targets: Array, interval: float, times: int, physical: float, magic: float) -> void:
-	battle.schedule_repeating(interval, times, func():
-		for e: Enemy in targets:
-			e.damage(physical, magic))
+	battle.schedule_effect("damage", targets, interval, physical, magic, times)
 
 
 func _ally_effect(ally: Tower, scale: float) -> void:

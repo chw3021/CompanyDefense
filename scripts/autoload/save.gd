@@ -122,6 +122,7 @@ func replace_user(data: Dictionary) -> void:
 
 
 func reset() -> void:
+	EndlessRun.clear()
 	user = {}
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 	changed.emit()

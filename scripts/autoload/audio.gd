@@ -216,6 +216,19 @@ func _html_bgm_preload() -> void:
 			window.__cdBgmFadeIn = 1.0;
 			window.__cdPlaylists = { stage_hard: ['stage_hard', 'stage_hard_2'] };
 			window.__cdActivePlaylist = null;
+			document.addEventListener('visibilitychange', function () {
+				var a = window.__cdBgm[window.__cdBgmId];
+				if (!a) return;
+				if (document.hidden) {
+					if (!a.paused) {
+						a.__cdResume = true;
+						a.pause();
+					}
+				} else if (a.__cdResume) {
+					a.__cdResume = false;
+					a.play().catch(function () {});
+				}
+			});
 			window.__cdFadeIn = function (a) {
 				if (!a) return;
 				if (a.__cdFadeIn) { clearInterval(a.__cdFadeIn); a.__cdFadeIn = null; }
@@ -250,11 +263,17 @@ func _html_bgm_preload() -> void:
 					if (window.__cdBindBgm) window.__cdBindBgm(a, id, true);
 				}
 				a.__cdLoop = true;
+				a.__cdResume = document.hidden;
+				window.__cdBgmId = id;
 				a.__cdFading = false;
 				if (a.__cdFadeIn) { clearInterval(a.__cdFadeIn); a.__cdFadeIn = null; }
 				try { a.currentTime = 0; } catch (e) {}
 				a.muted = window.__cdBgmVol === 0;
 				a.volume = fadeIn ? 0 : window.__cdBgmVol;
+				if (document.hidden) {
+					a.volume = window.__cdBgmVol;
+					return;
+				}
 				var p = a.play();
 				var after = function () {
 					console.log('[Audio/html] playing', id, 'vol=' + a.volume);
@@ -264,7 +283,6 @@ func _html_bgm_preload() -> void:
 					console.warn('[Audio/html] play fail', id, String(e));
 				});
 				else after();
-				window.__cdBgmId = id;
 			};
 			window.__cdBindBgm = window.__cdBindBgm || function (a, id, doLoop) {
 				if (a.__cdBound) return;

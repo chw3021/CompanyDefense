@@ -244,9 +244,7 @@ func reduce_defense(physical_reduction: float, magic_reduction: float, duration:
 	var m := minf(magic_reduction, mdef)
 	pdef -= p
 	mdef -= m
-	battle.schedule(duration, func():
-		pdef += p
-		mdef += m)
+	battle.schedule_effect("defense", [self], duration, p, m)
 
 
 ## 그릴 때 쓰는 살짝 통통 튀는 오프셋

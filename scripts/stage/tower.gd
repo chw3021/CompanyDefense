@@ -100,26 +100,20 @@ func buff_attack(mult: float, duration: float) -> void:
 	attack_buff += mult
 	buff_glow = maxf(buff_glow, duration)
 	recalculate()
-	battle.schedule(duration, func():
-		attack_buff -= mult
-		recalculate())
+	battle.schedule_effect("attack_buff", [self], duration, mult)
 
 
 func buff_speed(mult: float, duration: float) -> void:
 	speed_buff += mult
 	buff_glow = maxf(buff_glow, duration)
 	recalculate()
-	battle.schedule(duration, func():
-		speed_buff -= mult
-		recalculate())
+	battle.schedule_effect("speed_buff", [self], duration, mult)
 
 
 func buff_cooldown(mult: float, duration: float) -> void:
 	cooldown_reduction += mult
 	recalculate()
-	battle.schedule(duration, func():
-		cooldown_reduction -= mult
-		recalculate())
+	battle.schedule_effect("cooldown_reduction", [self], duration, mult)
 
 
 func _find_target() -> Enemy:
