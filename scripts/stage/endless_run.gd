@@ -118,7 +118,9 @@ static func write(battle: Battle, from_give_up: bool) -> bool:
 	var text := payload.sha256_text() + payload
 	if OS.has_feature("web"):
 		# 페이지가 닫히기 전 비동기 파일 동기화를 기다릴 수 없어 동기 저장한다.
-		return JavaScriptBridge.eval("(function(){try{localStorage.setItem('%s','%s');return true;}catch(e){return false;}})()" % [WEB_KEY, text]) == true
+		# 웹 브리지가 JS 불리언을 정수로 넘기는 경우에도 쓰기 결과를 구분한다.
+		var result = JavaScriptBridge.eval("(function(){try{localStorage.setItem('%s','%s');return 'saved';}catch(e){return 'failed';}})()" % [WEB_KEY, text])
+		return str(result) == "saved"
 	var file := FileAccess.open(PATH + ".tmp", FileAccess.WRITE)
 	if not file:
 		return false

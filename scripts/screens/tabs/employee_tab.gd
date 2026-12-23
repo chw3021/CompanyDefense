@@ -190,12 +190,7 @@ func _open(id: String) -> void:
 	skill_box.add_child(sv)
 	var skill_head := UI.hbox(10)
 	skill_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# 스킬 아이콘은 PNG만 쓴다 (웹에서 SVG/특수기호가 깨져 보일 수 있음)
-	var skill_img: String = str(skill.get("skillImagePath", ""))
-	if skill_img != "" and skill_img.ends_with(".png") and ResourceLoader.exists(GameData.asset(skill_img)):
-		var skill_icon := UI.icon(GameData.asset(skill_img), 52)
-		skill_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		skill_head.add_child(skill_icon)
+	UI.add_skill_icon(skill_head, skill)
 	var skill_title := UI.label("스킬  /  " + str(skill.get("skillName", "")), 28, UI.GOLD)
 	skill_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	skill_title.clip_text = true

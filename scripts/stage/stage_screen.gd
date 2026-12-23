@@ -57,6 +57,10 @@ var _web_last_usec := 0
 var _web_pending := 0.0
 var _next_save_ms := 0
 var _save_failed := false
+var _result_started := false
+var _hud_queued := false
+var _reward_totals := {}
+var _reward_time := 0.0
 var _save_dirty := false
 var _leaving := false
 
@@ -73,7 +77,7 @@ func _ready() -> void:
 		resume_data = {}
 	add_child(battle)
 	_build()
-	battle.hud_changed.connect(_refresh_hud)
+	battle.hud_changed.connect(_queue_hud)
 	battle.message.connect(_show_message)
 	battle.enemy_spawned.connect(_remember_enemy)
 	for enemy: Enemy in battle.enemies:
@@ -148,6 +152,9 @@ func _on_web_timer(_args: Array) -> void:
 	if now - _web_last_usec > 200000:
 		_advance_web_clock(now)
 		_autosave()
+
+
+func _update_boss_hp() -> void:
 	if _boss != null:
 		_boss_hp.value = _boss.hp / maxf(1.0, _boss.max_hp)
 		if _boss.dead or not battle.enemies.has(_boss):
@@ -198,10 +205,13 @@ func _save_run() -> bool:
 		return false
 	_next_save_ms = Time.get_ticks_msec() + SAVE_INTERVAL_MS
 	var ok := EndlessRun.write(battle, _revive_from_give_up)
-	if not ok and not _save_failed:
-		UI.toast("이어하기 저장 실패. 기기의 저장 공간과 권한을 확인해 주세요.", UI.WARN)
-	_save_failed = not ok
 	_save_dirty = not ok
+	var failed := not ok
+	if _save_failed != failed:
+		_save_failed = failed
+		_refresh_tip()
+		if failed and _card.visible and not battle.setup_frozen():
+			_show_message("이어하기 저장 불가 / 기기 저장 공간과 권한을 확인하세요", UI.WARN)
 	return ok
 
 
@@ -302,7 +312,7 @@ func _build_hud() -> Control:
 	margin.add_child(row)
 
 	# 고리 맵은 목숨 대신 필드에 있는 적 수 (n/100)
-	row.add_child(UI.icon("res://assets/enemy/printer.png", 28) if battle.loop else UI.icon("res://assets/ui/heart.svg", 26))
+	row.add_child(UI.icon_texture(UI.symbol("printer" if battle.loop else "heart"), 34))
 	_life_label = UI.label("", 26)
 	_life_label.custom_minimum_size.x = 72 if battle.loop else 36
 	_life_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -315,7 +325,7 @@ func _build_hud() -> Control:
 	coin_pill.clip_contents = false
 	var coin_row := UI.hbox(4)
 	coin_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	coin_row.add_child(UI.icon("res://assets/ui/cash.svg", 26))
+	coin_row.add_child(UI.icon_texture(UI.symbol("cash"), 36))
 	_coin_label = UI.label("0", 26, UI.GOLD)
 	_coin_label.clip_text = false
 	_coin_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -400,7 +410,7 @@ func _build_panel() -> Control:
 	_recipe_button = UI.button("신화표", UI.PURPLE, _on_recipe_pressed, 22)
 	var settings := UI.button("설정", UI.CARD_HI, _open_battle_settings, 22)
 	var help := UI.button("도움말", UI.CARD_HI, _open_help, 22)
-	UI.decorate(_merge_button, "promote", 32)
+	UI.decorate(_merge_button, "promote", 40)
 	for pair in [[_merge_button, UI.SUCCESS, 1.5], [_recipe_button, UI.PURPLE, 1.0], [settings, UI.CARD_HI, 0.85], [help, UI.CARD_HI, 0.85]]:
 		var b: Button = pair[0]
 		b.custom_minimum_size = Vector2(0, 64)
@@ -437,9 +447,7 @@ func _build_panel() -> Control:
 	UI.recolor_compact(_hire_team_button, UI.CARD_HI, 6)
 	side.add_child(_hire_team_button)
 	_relic_button = UI.button("유물", UI.PURPLE, _open_relic_picker, 18)
-	_relic_button.icon = UI.symbol("relic")
-	_relic_button.expand_icon = true
-	_relic_button.add_theme_constant_override("icon_max_width", 24)
+	UI.decorate(_relic_button, "relic", 32)
 	_relic_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_relic_button.custom_minimum_size = Vector2(100, 72)
 	_relic_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -449,10 +457,7 @@ func _build_panel() -> Control:
 	actions.add_child(_relic_button)
 
 	_hire_button = UI.hold_button("고용", UI.SUCCESS, battle.hire, 34)
-	_hire_button.icon = UI.symbol("hire")
-	_hire_button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_hire_button.expand_icon = true
-	_hire_button.add_theme_constant_override("icon_max_width", 48)
+	UI.decorate(_hire_button, "hire", 56)
 	_hire_button.custom_minimum_size = Vector2(0, 96)
 	_hire_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hire_button.size_flags_stretch_ratio = 1.5
@@ -460,12 +465,10 @@ func _build_panel() -> Control:
 	actions.add_child(_hire_button)
 
 	_wave_button = UI.button("야근 시작", UI.PRIMARY, _on_wave_pressed, 26)
-	_wave_button.icon = UI.play_icon()
+	UI.decorate(_wave_button, "play", 32)
 	_wave_button.custom_minimum_size = Vector2(0, 96)
 	_wave_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_wave_button.size_flags_stretch_ratio = 1.1
-	_wave_button.expand_icon = true
-	_wave_button.add_theme_constant_override("icon_max_width", 26)
 	_wave_button.clip_text = true
 	UI.recolor_compact(_wave_button, UI.PRIMARY, 8)
 	actions.add_child(_wave_button)
@@ -589,9 +592,7 @@ func _build_upgrade_card(team: String) -> Button:
 	var name_label := UI.label("", 24, GameData.TEAM_COLORS[team].lightened(0.4), HORIZONTAL_ALIGNMENT_CENTER)
 	name_label.clip_text = true
 	v.add_child(name_label)
-	var cost := UI.coin_row("", 22)
-	var coin_icon: TextureRect = cost.get_child(0)
-	coin_icon.texture = UI.symbol("cash")
+	var cost := UI.coin_row("", 22, UI.GOLD, "cash")
 	v.add_child(cost)
 	b.add_child(v)
 	_upgrade_labels[team] = name_label
@@ -662,8 +663,8 @@ func _build_tower_card() -> PanelContainer:
 		b.custom_minimum_size.y = 68
 		b.add_theme_constant_override("icon_max_width", 40)
 		row.add_child(b)
-	UI.decorate(sell, "leave", 34)
-	UI.decorate(trade, "trade", 34)
+	UI.decorate(sell, "leave", 40)
+	UI.decorate(trade, "trade", 40)
 	for button in [sell, trade]:
 		button.add_theme_font_size_override("font_size", 23)
 	var help := UI.button("?", UI.CARD_HI, _open_help, 28)
@@ -748,11 +749,7 @@ func _open_skill_detail() -> void:
 	var sv := UI.vbox(8)
 	skill_box.add_child(sv)
 	var skill_head := UI.hbox(10)
-	var skill_img: String = str(skill.get("skillImagePath", ""))
-	if skill_img != "" and skill_img.ends_with(".png") and ResourceLoader.exists(GameData.asset(skill_img)):
-		var skill_icon := UI.icon(GameData.asset(skill_img), 52)
-		skill_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		skill_head.add_child(skill_icon)
+	UI.add_skill_icon(skill_head, skill)
 	var skill_title := UI.label("스킬 " + str(skill.get("skillName", t.skill.name)), 28, Color("9fc3ff"))
 	skill_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	skill_title.clip_text = true
@@ -975,7 +972,20 @@ func _show_boss_preview(type_id: String) -> void:
 
 # ------------------------------------------------------------------ 갱신
 
+# 광역 공격과 웹의 누적 시간 처리 중에도 같은 프레임의 변경은 한 번만 반영한다.
+func _queue_hud() -> void:
+	if not _hud_queued:
+		_hud_queued = true
+		_flush_hud.call_deferred()
+
+
+func _flush_hud() -> void:
+	if _hud_queued and not _leaving:
+		_refresh_hud()
+
+
 func _refresh_hud() -> void:
+	_hud_queued = false
 	if battle.loop:
 		var n := battle.alive_count()
 		_life_label.text = "%d/%d" % [n, battle.max_enemies]
@@ -1031,7 +1041,7 @@ func _refresh_hud() -> void:
 	_merge_button.text = "자동 승진 %d" % pairs if pairs > 0 else "자동 승진"
 	_merge_button.disabled = false
 	if _recipe_button:
-		var ready := battle.any_can_awaken()
+		var ready := view.any_awaken_ready()
 		var sel_ready := battle.selected != null and battle.can_awaken(battle.selected)
 		if sel_ready:
 			_recipe_button.text = "신화 각성 !"
@@ -1054,10 +1064,18 @@ func _refresh_hud() -> void:
 		_team_counts[team].text = "%s %d명" % [GameData.team_name(team), int(per_team.get(team, 0))]
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _web_timer_id >= 0:
 		_advance_web_clock(Time.get_ticks_usec())
 	_autosave()
+	_update_boss_hp()
+	if not _reward_totals.is_empty():
+		_reward_time += delta
+		if _reward_time >= 0.23 or battle.finished:
+			for tile: Vector2i in _reward_totals:
+				_float_text("+%d" % _reward_totals[tile], battle.cell_center(tile), UI.GOLD)
+			_reward_totals.clear()
+			_reward_time = 0.0
 	# 공격 속도 버프 등으로 바뀌는 능력치를 카드에 계속 반영
 	if _card.visible and battle.selected:
 		_fill_stats(battle.selected)
@@ -1146,6 +1164,14 @@ func _fill_move_cd(t: Tower) -> void:
 func _show_floating(text: String, at: Vector2, color: Color) -> void:
 	if view.skip_fx or Save.effect_quality() == Save.FX_OFF:
 		return
+	if view.crowded and color == UI.GOLD and text.begins_with("+") and text.substr(1).is_valid_int():
+		var tile := battle.cell_at(at)
+		_reward_totals[tile] = int(_reward_totals.get(tile, 0)) + text.to_int()
+		return
+	_float_text(text, at, color)
+
+
+func _float_text(text: String, at: Vector2, color: Color) -> void:
 	var l := UI.outlined(text, 30, color, 8)
 	_float_layer.add_child(l)
 	l.reset_size()
@@ -1175,6 +1201,9 @@ func _refresh_tip() -> void:
 		_guide.text = "고용 대상을 고르고 직원을 고용하세요"
 	elif battle.can_start_wave():
 		_guide.text = "준비가 끝나면 아래의 %s 버튼을 누르세요" % start
+	if _save_failed:
+		_guide.text = "이어하기 저장 불가 / 기기 저장 공간과 권한을 확인하세요"
+	_guide.add_theme_color_override("font_color", UI.WARN if _save_failed else UI.MUTED)
 	if not _notice_timer.is_stopped() and (_boss == null or _boss.dead):
 		return
 	var msg: String = battle.def.name
@@ -1258,6 +1287,9 @@ func _toggle_speed() -> void:
 func _toggle_fx() -> void:
 	Save.cycle_effect_quality()
 	view.apply_effect_settings()
+	if Save.effect_quality() == Save.FX_OFF:
+		_reward_totals.clear()
+		_reward_time = 0.0
 	_refresh_hud()
 
 
@@ -1392,7 +1424,7 @@ func _open_relic_picker() -> void:
 		["취소", UI.CARD_HI],
 		["배치하기", UI.SUCCESS, func():
 			if not battle.place_special(state.id):
-				UI.toast("배치에 실패했습니다.", UI.DANGER)],
+				_show_message("배치할 수 없습니다. 빈자리를 확인하세요.", UI.DANGER)],
 	], self, false)
 
 
@@ -1435,12 +1467,14 @@ func _try_revive_ad() -> void:
 	_save_run()
 	Ads.set_live_battle(true)
 	_refresh_hud()
-	UI.toast("부활했습니다!", UI.SUCCESS)
 
 
 # ------------------------------------------------------------------ 종료
 
 func _on_game_over(won: bool, summary: Dictionary) -> void:
+	if not battle.finished or battle.revive_pending or _leaving or _result_started:
+		return
+	_result_started = true
 	if battle.endless:
 		EndlessRun.clear()
 	Ads.set_live_battle(false)
@@ -1449,6 +1483,8 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 	else:
 		Audio.lose()
 	await get_tree().create_timer(0.6).timeout
+	if _leaving or not is_inside_tree() or not battle.finished:
+		return
 	var v := UI.vbox(10)
 	var text := "모든 웨이브를 막아냈습니다!" if won else "웨이브 %d에서 방어가 끝났습니다" % mini(summary.wave + 1, battle.wave_count())
 	if battle.loop:

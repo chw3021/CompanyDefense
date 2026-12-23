@@ -303,13 +303,19 @@ func icon_texture(texture: Texture2D, size: float) -> TextureRect:
 	return r
 
 
-## 코인 아이콘 + 숫자
-func coin_row(amount_text: String, size := 28, color := GOLD) -> HBoxContainer:
+func add_skill_icon(header: HBoxContainer, skill: Dictionary) -> void:
+	var path := str(skill.get("skillImagePath", ""))
+	if not path.is_empty() and ResourceLoader.exists(GameData.asset(path)):
+		header.add_child(icon(GameData.asset(path), 52))
+
+
+## 로비 골드와 전투 자금은 서로 다른 아이콘을 쓴다.
+func coin_row(amount_text: String, size := 28, color := GOLD, currency := "coin") -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(icon("res://assets/ui/coin.svg", size))
+	h.add_child(icon_texture(symbol(currency), maxi(size, 30)))
 	var l := label(amount_text, size, color)
 	l.name = "Amount"
 	h.add_child(l)
@@ -573,15 +579,21 @@ func toast(text: String, color := TEXT) -> void:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(l)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 보이지 않는 상태에서 실제 화면 글꼴로 폭을 정하고 첫 렌더 전에 중앙에 배치한다.
+	p.modulate.a = 0.0
+	p.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toast_layer.add_child(p)
-	await get_tree().process_frame
 	var vp := get_viewport().get_visible_rect().size
-	var max_w := minf(vp.x - 40.0, 560.0)
-	p.custom_maximum_size = Vector2(max_w, 0)
-	p.reset_size()
-	await get_tree().process_frame
-	p.position = Vector2((vp.x - p.size.x) / 2, vp.y * 0.16)
-	p.modulate.a = 0
+	var font := l.get_theme_font("font")
+	var text_width := font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+	var width := clampf(ceilf(text_width) + 52.0, 140.0, minf(vp.x - 40.0, 560.0))
+	p.custom_minimum_size.x = width
+	p.custom_maximum_size.x = width
+	p.offset_left = -width / 2.0
+	p.offset_right = width / 2.0
+	p.offset_top = vp.y * 0.16
+	p.offset_bottom = p.offset_top
 	var tw := p.create_tween()
 	tw.tween_property(p, "modulate:a", 1.0, 0.15)
 	tw.tween_interval(1.3)
@@ -597,6 +609,7 @@ func modal(title: String, content: Control, buttons: Array = [], parent: Node = 
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.clip_contents = true
+	root.modulate.a = 0.0
 
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.6)
@@ -665,7 +678,6 @@ func modal(title: String, content: Control, buttons: Array = [], parent: Node = 
 	# 크기가 정해진 뒤에 가운데를 기준으로 커지도록
 	card.resized.connect(func(): card.pivot_offset = card.size / 2)
 	card.scale = Vector2(0.9, 0.9)
-	root.modulate.a = 0
 	var tw := root.create_tween().set_parallel()
 	tw.tween_property(root, "modulate:a", 1.0, 0.15)
 	tw.tween_property(card, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

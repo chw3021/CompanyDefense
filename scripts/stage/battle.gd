@@ -43,6 +43,7 @@ var desk_cells: Array[Vector2i] = []
 var boss_cells: Array[Vector2i] = []
 
 var enemies: Array = []    # Array[Enemy]
+var roster_version := 0  # 직원 조합이 바뀔 때만 화면의 각성 가능 목록을 갱신한다.
 var towers: Array = []     # Array[Tower]
 var projectiles: Array = []
 var effects: Array = []
@@ -247,10 +248,17 @@ func advance(dt: float) -> void:
 	_time += dt
 	_run_tasks(dt)
 	_update_wave(dt)
+	if finished or setup_frozen():
+		return
 	for e: Enemy in enemies.duplicate():
 		e.update(dt)
+		# 같은 틱의 다른 적이 부활 대기 또는 결과 확정 뒤에 추가로 탈출하지 않도록 한다.
+		if revive_pending or finished:
+			return
 	if loop:
 		_check_crowd()
+		if revive_pending or finished:
+			return
 	_update_blocking()
 	for t: Tower in towers.duplicate():
 		t.update(dt)
@@ -528,11 +536,13 @@ func _free_desks() -> Array:
 func _place(tower_id: String, c: Vector2i) -> Tower:
 	var t := Tower.new(tower_id, templates[tower_id], self, c)
 	towers.append(t)
+	roster_version += 1
 	return t
 
 
 func _remove(t: Tower) -> void:
 	towers.erase(t)
+	roster_version += 1
 	if selected == t:
 		select(null)
 
@@ -1015,10 +1025,16 @@ func add_effect(sheet: String, at: Vector2, size: float, lifetime: float) -> voi
 
 
 func _update_effects(dt: float) -> void:
-	for fx in effects.duplicate():
+	var keep := 0
+	for i in effects.size():
+		var fx: Dictionary = effects[i]
 		fx.age += dt
-		if fx.age >= fx.life:
-			effects.erase(fx)
+		if fx.age < fx.life:
+			if keep != i:
+				effects[keep] = fx
+			keep += 1
+	if keep < effects.size():
+		effects.resize(keep)
 
 
 # ------------------------------------------------------------------ 스케줄러 (게임 시간 기준)

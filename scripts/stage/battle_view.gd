@@ -23,6 +23,12 @@ var skip_fx := false  # 웹에서 밀린 전투를 처리할 때 연출을 쌓�
 var map_size: float
 var ci: CanvasItem   # 지금 그리고 있는 레이어
 
+var crowded := false
+var _last_roster := -1
+var _awaken_ready := {}
+var _visible_effects := {}  # 같은 칸에 겹친 동일 스킬 시트는 한 장만 표시한다.
+var _damage_cells := {}
+var _damage_clock := 0.0
 var _dyn: Node2D
 var _font: Font
 var _enemy_tex: Texture2D
@@ -71,6 +77,7 @@ func setup(p_battle: Battle) -> void:
 	battle.enemy_ability.connect(_on_enemy_ability)
 	battle.enemy_split.connect(_on_enemy_split)
 	battle.tower_placed.connect(_on_tower_placed)
+	battle.tower_selected.connect(func(_t: Tower): _last_roster = -1)
 	battle.tower_attacked.connect(_on_tower_attacked)
 	battle.skill_cast.connect(_on_skill_cast)
 	battle.projectile_hit.connect(_on_projectile_hit)
@@ -78,7 +85,10 @@ func setup(p_battle: Battle) -> void:
 	queue_redraw()
 
 
+# 인원이 경계값을 오갈 때 매 프레임 표현이 바뀌지 않도록 진입과 해제 기준을 다르게 둔다.
 func _process(delta: float) -> void:
+	var count := battle.enemies.size() + battle.towers.size()
+	crowded = count >= (68 if crowded else 86)
 	var dt := 0.0 if battle.setup_frozen() else delta * battle.speed
 	_update_fx(dt)
 	_dyn.queue_redraw()
@@ -112,11 +122,15 @@ func _frame_rect(index: int, sheet_tex: Texture2D) -> Rect2:
 
 ## 흰색 이미지를 만든다. alpha_at(픽셀 중심 좌표) 가 각 픽셀의 불투명도
 func _white_texture(w: int, h: int, alpha_at: Callable) -> Texture2D:
+	return ImageTexture.create_from_image(_white_image(w, h, alpha_at))
+
+
+func _white_image(w: int, h: int, alpha_at: Callable) -> Image:
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	for y in h:
 		for x in w:
 			img.set_pixel(x, y, Color(1, 1, 1, alpha_at.call(Vector2(x + 0.5, y + 0.5))))
-	return ImageTexture.create_from_image(img)
+	return img
 
 
 func _disc_texture() -> Texture2D:
@@ -246,8 +260,20 @@ func _draw() -> void:
 
 # ------------------------------------------------------------------ 동적 레이어
 
+# 전투 중 직원 레벨은 고정이다. 배치 인원이 바뀔 때만 조합표를 다시 검사한다.
+func any_awaken_ready() -> bool:
+	if _last_roster != battle.roster_version:
+		_last_roster = battle.roster_version
+		_awaken_ready.clear()
+		for t: Tower in battle.towers:
+			if GameData.mythic_of.has(t.id) and battle.can_awaken(t):
+				_awaken_ready[t] = true
+	return not battle.finished and not _awaken_ready.is_empty()
+
+
 func _draw_dynamic() -> void:
 	ci = _dyn
+	any_awaken_ready()
 	_draw_flow()
 	_draw_boss_preview()
 	if battle.selected:
@@ -258,7 +284,16 @@ func _draw_dynamic() -> void:
 		_draw_enemy(e)
 	for p in battle.projectiles:
 		_draw_projectile(p)
-	for fx in battle.effects:
+	_visible_effects.clear()
+	for fx: Dictionary in battle.effects:
+		if crowded and fx.size <= battle.cell:
+			var tile := battle.cell_at(fx.pos)
+			if not _visible_effects.has(fx.sheet):
+				_visible_effects[fx.sheet] = {}
+			var cells: Dictionary = _visible_effects[fx.sheet]
+			if cells.has(tile):
+				continue
+			cells[tile] = true
 		_draw_effect(fx)
 	# 등급 별, 체력바, 합칠 대상 표시는 스킬 이펙트에 가려지지 않도록 이펙트 위에 그린다
 	for t: Tower in battle.towers:
@@ -359,7 +394,7 @@ func _draw_tower(t: Tower) -> void:
 	_ellipse(foot + Vector2(0, c * 0.03), ring + 3, FOOT_SQUASH, Color(0, 0, 0, 0.35 * alpha))
 	_ellipse(foot, ring + 2, FOOT_SQUASH, Color(team_color.darkened(0.45), alpha))
 	_ellipse_ring(foot, ring + 1, Color(0.08, 0.06, 0.12, alpha), 5 + t.grade)
-	if t.grade >= GameData.MYTHIC_GRADE:
+	if t.grade >= GameData.MYTHIC_GRADE and not crowded:
 		# 신화: 무지갯빛이 빙글빙글 도는 테두리와 은은한 후광
 		var spin := Time.get_ticks_msec() / 600.0
 		_ellipse(foot, ring + 12, FOOT_SQUASH, Color(1, 0.85, 0.95, 0.12 + 0.08 * sin(spin * 3.0)))
@@ -368,7 +403,7 @@ func _draw_tower(t: Tower) -> void:
 			_ellipse_ring(foot, ring + 1, Color(Color.from_hsv(fmod(i / 12.0 + spin * 0.2, 1.0), 0.7, 1.0), alpha), 6, a, a + TAU / 12 + 0.02, 4)
 	else:
 		_ellipse_ring(foot, ring + 1, Color(grade_color, alpha), 2 + t.grade * 0.6)
-	if t.grade >= 4:
+	if t.grade >= 4 and not crowded:
 		var shine := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 220.0 + t.cell.x)
 		_ellipse_ring(foot, ring + 4 + t.grade, Color(grade_color.lightened(0.3), (0.35 + 0.4 * shine) * alpha), 2.5)
 	if t.buff_glow > 0:
@@ -377,7 +412,7 @@ func _draw_tower(t: Tower) -> void:
 	var size := c * 0.8 * (1.0 + 0.25 * t.spawn_anim)
 	ci.draw_texture_rect(sprite, Rect2(foot.x - size / 2, foot.y + c * 0.06 - size, size, size), false, Color(shade, shade, shade, alpha))
 	# 공격 모션은 오른쪽 위에 팀마다 다른 모양으로
-	if progress >= 0:
+	if progress >= 0 and (not crowded or battle.selected == t):
 		_draw_attack_motion(t, Vector2(base.x + c * 0.8, base.y + c * 0.12), progress)
 
 
@@ -406,12 +441,13 @@ func _draw_tower_hud(t: Tower) -> void:
 	var row := Vector2(center_x, base.y + c * 0.86) + lunge
 	var band_w := gap * t.grade + star_r * 0.6
 	_rounded(Rect2(row - Vector2(band_w / 2, star_r * 1.35), Vector2(band_w, star_r * 2.7)), Color(0.08, 0.06, 0.12, 0.85 * alpha), int(star_r * 1.3))
-	for i in t.grade:
-		_star(row + Vector2((i - (t.grade - 1) / 2.0) * gap, 0), star_r, Color(grade_color.lightened(0.15), alpha))
+	var stars := _star_strip(t.grade)
+	var strip_size := stars.get_size() * (star_r / 15.0)
+	ci.draw_texture_rect(stars, Rect2(row - strip_size * 0.5, strip_size), false, Color(grade_color.lightened(0.15), alpha))
 	if battle.selected == t:
 		_outline(Rect2(base, Vector2(c, c)).grow(-2), UI.TEXT, 12, 3)
 	# 신화 각성 가능하면 머리 위 ! 표시
-	if battle.can_awaken(t):
+	if not battle.finished and _awaken_ready.has(t):
 		var pulse := 0.55 + 0.45 * sin(Time.get_ticks_msec() / 200.0 + t.cell.x)
 		var bang := Rect2(center_x + c * 0.18, base.y - c * 0.02, c * 0.28, c * 0.28)
 		_rounded(bang, Color(UI.GOLD, 0.85 + 0.15 * pulse), 10)
@@ -419,24 +455,34 @@ func _draw_tower_hud(t: Tower) -> void:
 		_text(bang.get_center(), "!", 20, Color(0.15, 0.1, 0.05))
 
 
-## 다섯 꼭지 별
-func _star(at: Vector2, r: float, color: Color) -> void:
+## 별 띠는 등급별로 한 번만 만든다.
+func _star_strip(grade: int) -> Texture2D:
 	const SIZE := 32  # 별 이미지 한 변 (꼭짓점이 가장자리에서 1px 안쪽)
-	if not _shapes.has("star"):
+	if not _shapes.has("star_source"):
 		var outer := SIZE / 2.0 - 1
 		var points := PackedVector2Array()
 		for i in 10:
 			points.append(Vector2(SIZE, SIZE) / 2 + Vector2.from_angle(-PI / 2 + i * PI / 5) * (outer if i % 2 == 0 else outer * 0.45))
 		# 픽셀마다 4x4 지점을 찍어 가장자리를 부드럽게
-		_shapes["star"] = _white_texture(SIZE, SIZE, func(p: Vector2) -> float:
+		_shapes["star_source"] = _white_image(SIZE, SIZE, func(p: Vector2) -> float:
 			var hits := 0
 			for sy in 4:
 				for sx in 4:
 					if Geometry2D.is_point_in_polygon(p + Vector2(sx - 1.5, sy - 1.5) / 4.0, points):
 						hits += 1
 			return hits / 16.0)
-	var half := r * SIZE / (SIZE - 2.0)
-	ci.draw_texture_rect(_shapes["star"], Rect2(at - Vector2(half, half), Vector2(half, half) * 2), false, color)
+	if not _shapes.has(grade):
+		var source: Image = _shapes["star_source"]
+		var strip := Image.create_empty(SIZE * grade, SIZE, false, source.get_format())
+		for i in grade:
+			strip.blit_rect(source, Rect2i(0, 0, SIZE, SIZE), Vector2i(i * SIZE, 0))
+		_shapes[grade] = ImageTexture.create_from_image(strip)
+	return _shapes[grade]
+
+
+func _star(at: Vector2, r: float, color: Color) -> void:
+	var half := r * 32.0 / 30.0
+	ci.draw_texture_rect(_star_strip(1), Rect2(at - Vector2(half, half), Vector2(half, half) * 2), false, color)
 
 
 const FOOT_SQUASH := 0.38  # 발판 원을 위아래로 눌러 바닥에 놓인 것처럼 보이게
@@ -499,7 +545,8 @@ func _draw_attack_motion(t: Tower, at: Vector2, progress: float) -> void:
 func _draw_enemy(e: Enemy) -> void:
 	var s := e.size
 	var p := e.pos + Vector2(0, e.bob_offset())
-	_ellipse(e.pos + Vector2(0, s * 0.42), s * 0.56, 0.36, Color(0.03, 0.08, 0.16, 0.52))
+	if not crowded or e.is_boss():
+		_ellipse(e.pos + Vector2(0, s * 0.42), s * 0.56, 0.36, Color(0.03, 0.08, 0.16, 0.52))
 	var mod := Color.WHITE
 	if e.slow_left > 0:
 		mod = mod.lerp(Color(0.5, 0.7, 1.0), 0.6)
@@ -546,6 +593,11 @@ func _draw_enemy_hud(e: Enemy) -> void:
 	# 체력바
 	var bar_w := maxf(s * 0.9, battle.cell * 0.5)
 	var bar := Rect2(clampf(p.x - bar_w / 2, 2, map_size - bar_w - 2), maxf(3, p.y - h / 2 - 12), bar_w, 8)
+	var hp := e.hp_ratio()
+	if crowded and not e.is_boss() and e.shield <= 0 and absf(e.pdef - e.mdef) < WEAK_GAP:
+		ci.draw_rect(bar.grow(1), Color(0, 0, 0, 0.7))
+		ci.draw_rect(Rect2(bar.position, Vector2(bar_w * hp, 8)), UI.SUCCESS if hp > 0.5 else UI.DANGER)
+		return
 	_rounded(bar.grow(1), Color(0, 0, 0, 0.7), 4)
 	# 물리/마법 방어 차이가 크면 체력바 왼쪽에 잘 들어가는 피해 종류를 데미지 숫자와 같은 색으로 표시
 	var gap := e.pdef - e.mdef
@@ -557,11 +609,11 @@ func _draw_enemy_hud(e: Enemy) -> void:
 		var letter := "마" if weak_magic else "물"
 		var lw := _font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 		ci.draw_string(_font, at + Vector2(-lw / 2, 5), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.08, 0.1, 0.15))
-	if e.hp_trail > e.hp_ratio():
+	if e.hp_trail > hp:
 		_rounded(Rect2(bar.position, Vector2(bar.size.x * e.hp_trail, bar.size.y)), Color(1, 1, 1, 0.75), 3)
-	if e.hp_ratio() > 0:
-		var fill := UI.WARN if e.is_boss() else (UI.SUCCESS if e.hp_ratio() > 0.5 else UI.DANGER)
-		_rounded(Rect2(bar.position, Vector2(bar.size.x * e.hp_ratio(), bar.size.y)), fill, 3)
+	if hp > 0:
+		var fill := UI.WARN if e.is_boss() else (UI.SUCCESS if hp > 0.5 else UI.DANGER)
+		_rounded(Rect2(bar.position, Vector2(bar.size.x * hp, bar.size.y)), fill, 3)
 	# 보호막은 체력바 바로 위에 하늘색 띠로
 	if e.shield > 0:
 		var sbar := Rect2(bar.position - Vector2(0, 6), Vector2(bar.size.x * e.shield_ratio(), 4))
@@ -792,6 +844,15 @@ const INK := Color("141a3d")  # 적 그림 외곽선 (UI.OUTLINE 과 같은 색)
 func _draw_projectile(p: Dictionary) -> void:
 	var s: float = p.size
 	var r := Rect2(p.pos - Vector2(s, s) / 2, Vector2(s, s))
+	if crowded:
+		if p.sheet != null:
+			var texture := tex(p.sheet)
+			ci.draw_texture_rect_region(texture, r, _frame_rect(_frame_count(p.sheet) / 2, texture))
+		elif p.team == "sl":
+			ci.draw_texture_rect(_bolt_tex, r, false)
+		else:
+			_disc(p.pos, s * 0.35, Color("8ceeff") if p.team == "dv" else Color("ff6868"))
+		return
 	# 날아온 방향으로 꼬리를 그린다
 	var dir: Vector2 = p.dir
 	var side := Vector2(-dir.y, dir.x) * s * 0.22
@@ -849,6 +910,9 @@ func apply_effect_settings() -> void:
 	_fx_quality = Save.effect_quality()
 	if _fx_quality == Save.FX_OFF:
 		_fx.clear()
+		_dmg.clear()
+		_damage_cells.clear()
+		_damage_clock = 0.0
 		_shake = 0.0
 		_red_flash = 0.0
 		position = Vector2.ZERO
@@ -859,17 +923,24 @@ func apply_effect_settings() -> void:
 
 
 func _fx_cap() -> int:
-	return MAX_FX_MIN if _fx_quality == Save.FX_MIN else MAX_FX
+	if _fx_quality == Save.FX_MIN:
+		return MAX_FX_MIN
+	return 120 if crowded else MAX_FX
 
 
 func _add_fx(kind: String, pos: Vector2, life: float, size: float, color: Color, vel := Vector2.ZERO, rot := 0.0, spin := 0.0, text := "") -> Dictionary:
 	if _fx_quality == Save.FX_OFF:
 		return {}
-	if _fx_quality == Save.FX_MIN and FX_MIN_SKIP.has(kind):
+	if crowded and kind == "ring" and size < battle.cell:
+		return {}
+	if (_fx_quality == Save.FX_MIN or (crowded and kind != "zone")) and FX_MIN_SKIP.has(kind):
 		return {}
 	var cap := _fx_cap()
 	if _fx.size() >= cap:
-		_fx.pop_front()
+		if _fx.size() > cap:
+			_fx = _fx.slice(1 - cap)
+		else:
+			_fx.pop_front()
 	var fx := {"kind": kind, "pos": pos, "vel": vel, "age": 0.0, "life": life, "size": size,
 			"color": color, "rot": rot, "spin": spin, "text": text}
 	_fx.append(fx)
@@ -879,7 +950,9 @@ func _add_fx(kind: String, pos: Vector2, life: float, size: float, color: Color,
 func _burst(kind: String, at: Vector2, count: int, speed: float, life: float, size: float, color: Color) -> void:
 	if _fx_quality == Save.FX_OFF:
 		return
-	if _fx_quality == Save.FX_MIN:
+	if crowded and FX_MIN_SKIP.has(kind):
+		return
+	if _fx_quality == Save.FX_MIN or crowded:
 		count = maxi(1, int(ceil(float(count) / 3.0)))
 	for i in count:
 		var a := randf() * TAU
@@ -904,7 +977,12 @@ func _on_enemy_spawned(e: Enemy) -> void:
 
 
 func _on_enemy_damaged(e: Enemy, amount: float, magic_share: float) -> void:
-	if skip_fx:
+	if skip_fx or _fx_quality == Save.FX_OFF:
+		return
+	if crowded and not e.is_boss():
+		var tile := battle.cell_at(e.pos)
+		var sums: Vector2 = _damage_cells.get(tile, Vector2.ZERO)
+		_damage_cells[tile] = sums + Vector2(amount, amount * magic_share)
 		return
 	var entry: Array = _dmg.get(e, [0.0, 0.0, 0.0])
 	entry[0] += amount
@@ -1024,7 +1102,7 @@ func _on_projectile_hit(p: Dictionary) -> void:
 	if p.sheet != null:
 		return
 	# 저사양/최소화/투사체가 많으면 히트 이펙트만 생략 (탄 자체는 유지)
-	if _fx_quality != Save.FX_ON or Save.lite_projectiles() or battle.projectiles.size() > 24:
+	if crowded or _fx_quality != Save.FX_ON or Save.lite_projectiles() or battle.projectiles.size() > 24:
 		return
 	var c := battle.cell
 	var at: Vector2 = p.target.pos
@@ -1043,8 +1121,21 @@ func _on_projectile_hit(p: Dictionary) -> void:
 
 # ------------------------------------------------------------------ 스킬 연출 (스킬마다 다르게)
 
-func _enemies_near(at: Vector2, radius: float) -> Array:
-	return battle.enemies.filter(func(e: Enemy): return not e.dead and e.pos.distance_to(at) <= radius)
+# 광역 연출만 칸마다 묶는다. 피해 판정과 보스, 체력 순위로 고르는 대상은 개별 처리한다.
+func _enemies_near(at: Vector2, radius: float, group := true) -> Array:
+	var targets := []
+	var seen := {}
+	var radius_sq := radius * radius
+	for e: Enemy in battle.enemies:
+		if e.dead or e.pos.distance_squared_to(at) > radius_sq:
+			continue
+		if crowded and group and not e.is_boss():
+			var tile := battle.cell_at(e.pos)
+			if seen.has(tile):
+				continue
+			seen[tile] = true
+		targets.append(e)
+	return targets
 
 
 func _on_skill_cast(t: Tower) -> void:
@@ -1183,7 +1274,7 @@ func _on_skill_cast(t: Tower) -> void:
 			_shake_screen(0.4)
 		"dv6_3":  # 특이점: 화면이 하얗게 번쩍이고 가장 강한 적 다섯에게 광선
 			_add_fx("flash", Vector2.ZERO, 0.6, 0, Color(0.7, 0.95, 1, 0.4))
-			var strong: Array = _enemies_near(at, INF)
+			var strong: Array = _enemies_near(at, INF, false)
 			strong.sort_custom(func(a: Enemy, b: Enemy): return a.hp > b.hp)
 			for e: Enemy in strong.slice(0, 5):
 				_add_fx("ray", at, 0.5, at.distance_to(e.pos), Color(0.5, 1, 1), Vector2.ZERO, (e.pos - at).angle())
@@ -1209,7 +1300,7 @@ func _on_skill_cast(t: Tower) -> void:
 			_shake_screen(0.5)
 		# ---- 특수 (보스 유물)
 		"dv7":  # 딥러닝: 체력이 가장 많은 적 3명에게 하늘색 광선과 조준선
-			var strong: Array = _enemies_near(at, INF)
+			var strong: Array = _enemies_near(at, INF, false)
 			strong.sort_custom(func(a: Enemy, b: Enemy): return a.hp > b.hp)
 			for e: Enemy in strong.slice(0, 3):
 				_add_fx("ray", at, 0.35, at.distance_to(e.pos), Color(0.4, 0.95, 1), Vector2.ZERO, (e.pos - at).angle())
@@ -1256,15 +1347,34 @@ func _flush_damage(e: Enemy) -> void:
 func _update_fx(dt: float) -> void:
 	if dt <= 0:
 		return
+	var batch := Save.dmg_batch_sec()
+	if not _damage_cells.is_empty():
+		_damage_clock += dt
+		if _damage_clock >= maxf(0.25, batch):
+			for tile: Vector2i in _damage_cells:
+				var total: Vector2 = _damage_cells[tile]
+				var color := DMG_MAGIC if total.y > total.x * 0.5 else DMG_PHYSICAL
+				var at := battle.cell_center(tile) - Vector2(0, battle.cell * 0.24)
+				_add_fx("text", at, 0.52, 23, color, Vector2(0, -battle.cell * 0.6), 0, 0, str(roundi(total.x)))
+			_damage_clock = 0.0
+			_damage_cells.clear()
 	for e in _dmg.keys():
 		var entry: Array = _dmg[e]
 		entry[2] += dt
-		if entry[2] >= Save.dmg_batch_sec():
+		if entry[2] >= batch:
 			_flush_damage(e)
 	for e: Enemy in battle.enemies:
 		e.hp_trail = move_toward(e.hp_trail, e.hp_ratio(), dt * 0.9) if e.hit_flash <= 0 else e.hp_trail
-	for fx in _fx:
+	var keep := 0
+	var drag := pow(0.08, dt)
+	for i in _fx.size():
+		var fx: Dictionary = _fx[i]
 		fx.age += dt
+		if fx.age >= fx.life:
+			continue
+		if keep != i:
+			_fx[keep] = fx
+		keep += 1
 		fx.pos += fx.vel * dt
 		fx.rot += fx.spin * dt
 		match fx.kind:
@@ -1274,8 +1384,9 @@ func _update_fx(dt: float) -> void:
 			"coin":
 				fx.vel += Vector2(0, battle.cell * 9.0 * dt)
 			"spark", "text", "pixel", "arrow", "heart", "tag", "bubble":
-				fx.vel *= pow(0.08, dt)
-	_fx = _fx.filter(func(fx): return fx.age < fx.life)
+				fx.vel *= drag
+	if keep < _fx.size():
+		_fx.resize(keep)
 	if _fx_quality != Save.FX_ON:
 		_shake = 0.0
 		_red_flash = 0.0

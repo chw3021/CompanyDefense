@@ -7,7 +7,7 @@ const RANGED_THRESHOLD := 4.0
 
 var id: String          # tower_dv1
 var data: Dictionary    # gamedata 의 타워 정보
-var battle              # Battle
+var battle: Battle
 var cell: Vector2i
 var name: String
 var team: String
@@ -121,11 +121,10 @@ func _find_target() -> Enemy:
 	var best_value := -INF
 	var c := center()
 	var mode: String = battle.target_mode if battle.target_mode != "auto" else attack_type
+	var radius_sq := range_px * range_px
 	for enemy: Enemy in battle.enemies:
-		if not battle.can_target(enemy):
-			continue
-		var distance := enemy.pos.distance_to(c)
-		if distance > range_px:
+		var distance_sq := enemy.pos.distance_squared_to(c)
+		if distance_sq > radius_sq or not battle.can_target(enemy):
 			continue
 		var value: float
 		match mode:
@@ -137,10 +136,8 @@ func _find_target() -> Enemy:
 				value = -enemy.hp
 			"boss":
 				value = (100000.0 if enemy.is_boss() else 0.0) + enemy.progress
-			"nearest", "closest":
-				value = -distance
 			_:
-				value = -distance
+				value = -distance_sq
 		if best == null or value > best_value:
 			best_value = value
 			best = enemy
@@ -148,7 +145,7 @@ func _find_target() -> Enemy:
 
 
 func _in_range(enemy: Enemy) -> bool:
-	return enemy != null and battle.can_target(enemy) and enemy.pos.distance_to(center()) <= range_px
+	return enemy != null and battle.can_target(enemy) and enemy.pos.distance_squared_to(center()) <= range_px * range_px
 
 
 func stun(duration: float) -> void:
@@ -169,13 +166,16 @@ func update(delta: float) -> void:
 		if attack_elapsed >= attack_duration:
 			attacking = false
 			_resolve_attack()
+			if target == null:
+				return
 	elif attack_cooldown <= 0:
 		target = _find_target()
-		if target != null:
-			attack_cooldown = 1.0 / attack_speed
-			attack_duration = attack_cooldown * 0.5
-			attack_elapsed = 0.0
-			attacking = true
+		if target == null:
+			return
+		attack_cooldown = 1.0 / attack_speed
+		attack_duration = attack_cooldown * 0.5
+		attack_elapsed = 0.0
+		attacking = true
 	if not _in_range(target):
 		target = _find_target()
 	if target != null:
