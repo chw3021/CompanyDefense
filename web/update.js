@@ -6,6 +6,26 @@ async function cdStart(startGame) {
     let navigating = false;
     let idleSince = Date.now();
 
+    // 자동 이동으로 도착한 문서에서만 로딩 안내를 표시하고, 주소에 남은 표시는 지운다.
+    const entry = new URL(location.href);
+    const updatedAt = Number(entry.searchParams.get('cd_update'));
+    window.cdJustUpdated = entry.searchParams.get('v') === current &&
+        updatedAt > 0 && Math.abs(Date.now() - updatedAt) < 300000;
+    if (entry.searchParams.has('cd_update')) {
+        entry.searchParams.delete('cd_update');
+        history.replaceState(history.state, '', entry);
+    }
+    if (window.cdJustUpdated) {
+        const status = document.getElementById('status');
+        const message = document.createElement('div');
+        message.setAttribute('role', 'status');
+        message.textContent = '새 버전을 적용하고 있습니다…';
+        message.style.cssText = 'position:absolute;bottom:16%;background:#10203ef5;color:#ffcf56;' +
+            'border:1px solid #5177a4;border-radius:18px;padding:10px 18px;font:bold 14px sans-serif';
+        status.appendChild(message);
+        status.style.visibility = 'visible';
+    }
+
     // base는 배포 폴더를 가리키므로 버전 확인은 실제 페이지 주소를 기준으로 한다.
     async function check() {
         if (checking || navigating) return;
@@ -60,6 +80,7 @@ async function cdStart(startGame) {
         window.addEventListener(event, () => { idleSince = Date.now(); }, { passive: true });
     }
     // 실행 중에는 Godot이 로비와 타이틀의 안전한 시점에만 호출한다.
+    window.cdPendingUpdate = () => document.hidden ? '' : pending || '';
     window.cdApplyUpdate = () => {
         if (!document.hidden && Date.now() - idleSince >= 4000) apply();
     };

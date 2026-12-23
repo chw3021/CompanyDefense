@@ -854,6 +854,7 @@ func _change_nickname() -> void:
 
 func _open_settings() -> void:
 	var v := UI.vbox(18)
+	v.add_child(UI.version_label())
 	v.add_child(UI.label("플레이  /  기본 배속", 27, UI.GOLD))
 	var speeds := UI.hbox(8)
 	v.add_child(speeds)
@@ -945,8 +946,8 @@ func _open_settings() -> void:
 		vol_refresh.call(vol_slider.value)
 		v.add_child(vol_label)
 		v.add_child(vol_slider)
-	v.add_child(UI.wrap_label("컴퍼니 디펜스 v2.0\n데이터는 이 기기에 저장되며, 내 정보에서 구글 계정을 연동하면 클라우드에도 저장됩니다.\n\n사무실 이미지: pikisuperstar / Freepik\n글꼴: Jua (SIL OFL)", 24))
-	UI.modal("설정", UI.bind_modal_scroll(UI.scroll(v), 560, 640), [["닫기", UI.CARD_HI]], self)
+	v.add_child(UI.wrap_label("데이터는 이 기기에 저장되며, 내 정보에서 구글 계정을 연동하면 클라우드에도 저장됩니다.\n\n사무실 이미지: pikisuperstar / Freepik\n글꼴: Jua (SIL OFL)", 24))
+	UI.modal("설정", UI.bind_modal_scroll(UI.scroll(v), 560, 690), [["닫기", UI.CARD_HI]], self)
 
 
 func _export_save() -> void:

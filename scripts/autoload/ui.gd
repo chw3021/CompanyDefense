@@ -28,9 +28,18 @@ var theme: Theme
 var _toast_layer: CanvasLayer
 var _fade: ColorRect
 var _web_idle_since := 0
+var _version := ""
+var _update_announced := ""
+var _updated := false
 
 
 func _ready() -> void:
+	_version = "v" + str(ProjectSettings.get_setting("application/config/version"))
+	if OS.has_feature("web"):
+		var build := str(JavaScriptBridge.eval("document.querySelector('meta[name=cd-build]')?.content || ''"))
+		if not build.is_empty():
+			_version += "  /  웹 빌드 " + build
+		_updated = str(JavaScriptBridge.eval("window.cdJustUpdated ? 'yes' : ''")) == "yes"
 	theme = _build_theme()
 	get_tree().root.theme = theme
 	_toast_layer = CanvasLayer.new()
@@ -41,7 +50,7 @@ func _ready() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_toast_layer.add_child(_fade)
-	if OS.has_feature("web") and JavaScriptBridge.eval("typeof window.cdApplyUpdate") == "function":
+	if OS.has_feature("web") and JavaScriptBridge.eval("typeof window.cdPendingUpdate") == "function":
 		Save.changed.connect(_delay_web_update)
 		var timer := Timer.new()
 		timer.wait_time = 1.0
@@ -50,19 +59,36 @@ func _ready() -> void:
 		timer.start()
 
 
+func version_label() -> Label:
+	var info := outlined(_version, 23, Color("dce8fa"), 5)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return info
+
+
 func _delay_web_update() -> void:
 	_web_idle_since = Time.get_ticks_msec()
 
 
 func _check_web_update() -> void:
-	# 결과·부활·정비를 포함한 모든 전투 화면과 저장 직후에는 전환하지 않는다.
 	var scene := get_tree().current_scene
+	var release := str(JavaScriptBridge.eval("window.cdPendingUpdate()"))
+	if not release.is_empty() and release != _update_announced and scene != null:
+		_update_announced = release
+		if scene.scene_file_path == "res://scenes/stage.tscn":
+			toast("새 버전이 준비됐습니다.\n전투 후 로비에서 자동으로 적용됩니다.", GOLD, 2.6)
+		elif get_tree().has_group("ui_modal"):
+			toast("새 버전이 준비됐습니다.\n열린 창을 모두 닫으면 자동으로 적용됩니다.", GOLD, 2.6)
+		else:
+			toast("새 버전이 준비됐습니다.\n조작을 잠시 멈추면 자동으로 적용됩니다.", GOLD, 2.6)
+		_delay_web_update()
+		return
+	# 결과·부활·정비를 포함한 모든 전투 화면과 저장 직후에는 전환하지 않는다.
 	if scene == null or scene.scene_file_path not in ["res://scenes/title.tscn", "res://scenes/main.tscn"] \
 			or _fade.mouse_filter != Control.MOUSE_FILTER_IGNORE or get_tree().has_group("ui_modal") \
 			or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not Account.can_reload_web():
 		_delay_web_update()
 		return
-	if Time.get_ticks_msec() - _web_idle_since >= 4000:
+	if not release.is_empty() and Time.get_ticks_msec() - _web_idle_since >= 4000:
 		JavaScriptBridge.eval("window.cdApplyUpdate()")
 
 
@@ -596,7 +622,7 @@ func _click_feedback(b: Control) -> void:
 
 # ------------------------------------------------------------------ 토스트 / 모달
 
-func toast(text: String, color := TEXT) -> void:
+func toast(text: String, color := TEXT, duration := 1.3) -> void:
 	var p := panel(Color(0.05, 0.06, 0.08, 0.92), 24, 16)
 	p.clip_contents = true
 	var l := wrap_label(text, 26, color, HORIZONTAL_ALIGNMENT_CENTER)
@@ -617,10 +643,14 @@ func toast(text: String, color := TEXT) -> void:
 	p.offset_left = -width / 2.0
 	p.offset_right = width / 2.0
 	p.offset_top = vp.y * 0.16
+	var scene := get_tree().current_scene
+	if scene != null and scene.scene_file_path == "res://scenes/title.tscn":
+		# 타이틀의 부제 아래 하늘 여백에 표시한다.
+		p.offset_top = 312.0
 	p.offset_bottom = p.offset_top
 	var tw := p.create_tween()
 	tw.tween_property(p, "modulate:a", 1.0, 0.15)
-	tw.tween_interval(1.3)
+	tw.tween_interval(duration)
 	tw.tween_property(p, "modulate:a", 0.0, 0.3)
 	tw.tween_callback(p.queue_free)
 
@@ -741,3 +771,6 @@ func go(scene_path: String, setup: Callable = Callable()) -> void:
 	tw2.tween_property(_fade, "color:a", 0.0, 0.2)
 	await tw2.finished
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _updated:
+		_updated = false
+		toast("업데이트가 완료됐습니다.", SUCCESS, 2.0)

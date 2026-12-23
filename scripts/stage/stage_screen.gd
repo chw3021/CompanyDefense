@@ -528,6 +528,7 @@ func _on_merge_pressed() -> void:
 ## 전투 설정: 자동 승진 범위/팀, 공격 우선순위, 선호 배치 (전투 화면 아래 버튼을 줄이려고 한 창에 모았다)
 func _open_battle_settings() -> void:
 	var v := UI.vbox(12)
+	v.add_child(UI.version_label())
 	if battle.loop:
 		v.add_child(UI.endless_rest_option())
 	v.add_child(UI.label("자동 승진  /  대상 등급과 팀", 26, UI.GOLD))

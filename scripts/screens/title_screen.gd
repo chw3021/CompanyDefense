@@ -58,6 +58,13 @@ func _ready() -> void:
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(start)
 
+	# 버튼 아래 기존 여백을 사용해 시작 버튼의 위치는 유지한다.
+	var version := UI.version_label()
+	add_child(version)
+	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	version.offset_top = -58
+	version.offset_bottom = -8
+
 	# 제목이 살짝 떠다니는 연출
 	title.resized.connect(func(): title.pivot_offset = title.size / 2)
 	var tw := title.create_tween().set_loops()
