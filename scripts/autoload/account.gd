@@ -86,6 +86,16 @@ func use_redirect_login() -> bool:
 	return OS.has_feature("web")
 
 
+func can_reload_web() -> bool:
+	# 로그인 결과를 처리하거나 클라우드에 변경 사항을 보내는 중에는 새 버전을 기다린다.
+	if _pending != null or _uploading or (is_linked() and _dirty):
+		return false
+	for child in get_children():
+		if child is HTTPRequest:
+			return false
+	return true
+
+
 func take_pending() -> Variant:
 	var p = _pending
 	_pending = null

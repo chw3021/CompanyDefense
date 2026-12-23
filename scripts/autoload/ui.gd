@@ -27,6 +27,7 @@ const RADIUS := 22
 var theme: Theme
 var _toast_layer: CanvasLayer
 var _fade: ColorRect
+var _web_idle_since := 0
 
 
 func _ready() -> void:
@@ -40,6 +41,29 @@ func _ready() -> void:
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_toast_layer.add_child(_fade)
+	if OS.has_feature("web") and JavaScriptBridge.eval("typeof window.cdApplyUpdate") == "function":
+		Save.changed.connect(_delay_web_update)
+		var timer := Timer.new()
+		timer.wait_time = 1.0
+		timer.timeout.connect(_check_web_update)
+		add_child(timer)
+		timer.start()
+
+
+func _delay_web_update() -> void:
+	_web_idle_since = Time.get_ticks_msec()
+
+
+func _check_web_update() -> void:
+	# 결과·부활·정비를 포함한 모든 전투 화면과 저장 직후에는 전환하지 않는다.
+	var scene := get_tree().current_scene
+	if scene == null or scene.scene_file_path not in ["res://scenes/title.tscn", "res://scenes/main.tscn"] \
+			or _fade.mouse_filter != Control.MOUSE_FILTER_IGNORE or get_tree().has_group("ui_modal") \
+			or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not Account.can_reload_web():
+		_delay_web_update()
+		return
+	if Time.get_ticks_msec() - _web_idle_since >= 4000:
+		JavaScriptBridge.eval("window.cdApplyUpdate()")
 
 
 # ------------------------------------------------------------------ 테마
@@ -606,6 +630,7 @@ func toast(text: String, color := TEXT) -> void:
 func modal(title: String, content: Control, buttons: Array = [], parent: Node = null, dismiss_on_backdrop := true) -> Control:
 	cancel_holds.emit()
 	var root := Control.new()
+	root.add_to_group("ui_modal")
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.clip_contents = true
@@ -697,6 +722,7 @@ func close_modal(root: Control) -> void:
 # ------------------------------------------------------------------ 화면 전환
 
 func go(scene_path: String, setup: Callable = Callable()) -> void:
+	_delay_web_update()
 	cancel_holds.emit()
 	_fade.mouse_filter = Control.MOUSE_FILTER_STOP
 	var tw := create_tween()

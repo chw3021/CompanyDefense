@@ -69,20 +69,9 @@ jobs:
           cp web/bgm/*.mp3 build/web/bgm/
           ls -la build/web/bgm
 
-      - name: 에셋 캐시 무력화
+      - name: 배포별 게임 경로 및 자동 업데이트 구성
         run: |
-          # 모바일 브라우저가 옛 index.pck/wasm 을 붙잡고 있어서 배포가 안 먹는 것처럼 보임
-          SHA="${GITHUB_SHA:0:8}"
-          echo "cache-bust=$SHA"
-          for f in build/web/index.html build/web/index.js; do
-            if [ -f "$f" ]; then
-              sed -i "s|index\\.wasm|index.wasm?v=${SHA}|g; s|index\\.pck|index.pck?v=${SHA}|g; s|index\\.js\"|index.js?v=${SHA}\"|g; s|index\\.js'|index.js?v=${SHA}'|g" "$f"
-            fi
-          done
-          # HTML 자체도 재받도록
-          if [ -f build/web/index.html ]; then
-            sed -i "s|<head>|<head><meta http-equiv=\"Cache-Control\" content=\"no-cache, no-store, must-revalidate\"><meta name=\"cd-build\" content=\"${SHA}\">|" build/web/index.html || true
-          fi
+          python3 tools/package_web.py build/web "${GITHUB_SHA:0:8}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
