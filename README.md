@@ -72,8 +72,4 @@ tools/
   scenarios/       자동 플레이 · 스크린샷 · 밸런스 시뮬레이터
 ```
 
-밸런스 시뮬레이터 (화면 없이 수백 판을 돌려 승률을 잰다):
-
-```powershell
-godot --headless --path . -- --dev-script=res://tools/scenarios/balance.gd --dev-out=<폴더> --dev-runs=40
-```
+밸런스 시뮬레이터는 로컬 저장을 초기화하므로 별도 테스트 프로필에서 실행한다. [방어력 공식, 무한 야근 성장과 시뮬레이션 결과](docs/defense-balance.md)에 재현 명령을 정리했다.

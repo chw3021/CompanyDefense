@@ -83,7 +83,7 @@ var selected: Tower
 
 var wave_index := 0          # 진행 중이거나 다음에 시작할 웨이브
 var wave_running := false
-var _pending: Array = []     # 이번 웨이브에서 아직 안 나온 적 [[type, hp], ...]
+var _pending: Array = []     # 아직 안 나온 적 [[type, hp, 방어력 성장 인덱스], ...]
 var _spawn_delay := 1.0
 var _since_spawn := 0.0
 var _tasks: Array = []       # 남은 시간, 효과 종류, 대상과 수치
@@ -93,7 +93,7 @@ const NEW_SESSION := {"kills": 0, "boss_kills": 0, "merges": 0, "hires": 0, "ski
 var session := NEW_SESSION.duplicate()
 
 
-func setup(p_stage_id: int, cell_size: float, resuming := false) -> void:
+func setup(p_stage_id: int, cell_size: float, resuming := false, start_coin_ad := false) -> void:
 	stage_id = p_stage_id
 	def = StageDefs.STAGES[stage_id]
 	endless = StageDefs.is_endless(stage_id)
@@ -120,7 +120,9 @@ func setup(p_stage_id: int, cell_size: float, resuming := false) -> void:
 		return  # 이어하기는 저장된 능력치를 쓰고 다음 판의 시드와 시작 보너스를 소비하지 않는다.
 	_init_rng()
 	var user: Dictionary = Save.user
-	coins = int(def.start_coins) + GameData.start_coin_bonus(user) + Save.take_pending_start_coin_bonus()
+	coins = int(def.start_coins) + GameData.start_coin_bonus(user)
+	if start_coin_ad:
+		coins += Save.START_COIN_AD_BONUS
 	for tower_id in GameData.tower_ids:
 		var level: int = user.get("towers", {}).get(tower_id, 1)
 		var team: String = GameData.towers[tower_id].team
@@ -204,16 +206,26 @@ func wave_boss_type(index: int) -> String:
 
 ## 보스방에 미리 보여줄 다음 보스 타입. 이미 보스가 버티는 중이면 ""
 func preview_boss_type() -> String:
+	var index := preview_boss_index()
+	return wave_boss_type(index) if index >= 0 else ""
+
+
+func preview_boss_index() -> int:
 	if not has_boss_room or finished or has_anchored_boss():
-		return ""
+		return -1
 	# 지금/앞으로의 웨이브에서 가장 가까운 보스
 	var start := wave_index
+	if wave_running and not resting:
+		for spawn in _pending:
+			if StageDefs.ENEMIES[spawn[0]].boss:
+				return wave_index
+		start += 1  # 이번 라운드의 보스를 이미 처치했다.
 	var limit := 40 if endless else maxi(0, wave_count() - start)
 	for i in limit:
 		var id := wave_boss_type(start + i)
 		if id != "":
-			return id
-	return ""
+			return start + i
+	return -1
 
 
 func has_anchored_boss() -> bool:
@@ -226,9 +238,12 @@ func has_anchored_boss() -> bool:
 # ------------------------------------------------------------------ 루프
 
 func _process(delta: float) -> void:
+	advance(minf(delta, DT_CLAMP) * speed)
+
+
+func advance(dt: float) -> void:
 	if paused or resting or finished:
 		return
-	var dt := minf(delta, DT_CLAMP) * speed
 	_time += dt
 	_run_tasks(dt)
 	_update_wave(dt)
@@ -266,7 +281,7 @@ func _update_wave(dt: float) -> void:
 		_since_spawn += dt
 		if _since_spawn >= _spawn_delay:
 			var spawn: Array = _pending.pop_front()
-			var e := Enemy.new(spawn[0], spawn[1], self)
+			var e := Enemy.new(spawn[0], spawn[1], self, spawn[2])
 			if has_boss_room and e.is_boss():
 				e.anchor(boss_room)
 				message.emit("보스 등장! 보스를 잡기 전엔
@@ -301,7 +316,7 @@ func _queue_wave(index: int) -> void:
 	for group in wave[1]:
 		var hp: float = float(group[1]) * StageDefs.ENEMIES[group[0]].hp_mult * float(def.get("hp_scale", 1.0))
 		for i in int(group[2]):
-			_pending.append([group[0], hp])
+			_pending.append([group[0], hp, index if endless else 0])
 			count += 1
 	_spawn_delay = wave[0]
 	if loop and count > 0:
@@ -393,9 +408,10 @@ func _roll_round_event() -> void:
 		_:
 			event_id = "rush"
 			event_label = "업무 폭주 (적 추가)"
-			var hp := 40.0 * pow(1.0 + wave_index / 10.0, 2.0)
+			# 추가 적은 일반 웨이브보다 체력을 한 차수 낮게 유지한다.
+			var hp := StageDefs.endless_hp(wave_index) / (1.0 + wave_index / StageDefs.endless_hp_k)
 			for i in 4:
-				_pending.append(["stapler" if i % 2 == 0 else "fax", hp])
+				_pending.append(["stapler" if i % 2 == 0 else "fax", hp, wave_index])
 	message.emit("이벤트: %s" % event_label, UI.WARN)
 
 
@@ -469,7 +485,7 @@ func _split(parent: Enemy) -> void:
 	var rule: Array = parent.type.split
 	var children := []
 	for i in int(rule[2]):
-		var child := Enemy.new(rule[0], parent.max_hp * float(rule[1]), self)
+		var child := Enemy.new(rule[0], parent.max_hp * float(rule[1]), self, parent.spawn_index)
 		child.follow(parent, i * 0.3)
 		enemies.append(child)
 		children.append(child)
@@ -1022,9 +1038,10 @@ func _run_tasks(dt: float) -> void:
 				match task.kind:
 					"damage":
 						target.damage(task.a, task.b)
-					"defense":
-						target.pdef += task.a
-						target.mdef += task.b
+					"defense_ratio":
+						target.remove_defense_factor(Vector2(task.a, task.b))
+					"defense":  # 이전 버전에서 저장된 고정 감소 효과만 만료 처리
+						target.set_base_defense(target.base_defense + Vector2(task.a, task.b))
 					"attack_buff", "speed_buff", "cooldown_reduction":
 						target[task.kind] -= task.a
 						target.recalculate()

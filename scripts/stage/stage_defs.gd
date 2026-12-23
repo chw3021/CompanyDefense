@@ -195,13 +195,25 @@ const STAGES := {
 ## 기하급수(매 라운드 x1.22)였을 때는 강화로 전력이 2배가 돼도 3~4라운드밖에 못 버텨 강화 보람이 없었다.
 ## 다항식이면 전력이 2배일 때 버티는 라운드가 약 2^(1/p) 배로 늘어난다
 const ENDLESS_BASE_HP := 40.0
-static var endless_hp_power := 3.0  # 시뮬레이터가 --dev-power, --dev-k 로 바꿔 볼 수 있게 var
+static var endless_hp_power := 2.84  # 방어력 성장분만큼 체력 증가를 완화한다.
 static var endless_hp_k := 10.0
-## 후반 벽: LATE_ROUND 라운드부터는 라운드마다 체력에 late_growth 를 한 번 더 곱한다.
+## LATE_ROUND가 끝난 뒤부터 라운드마다 체력에 late_growth를 한 번 더 곱한다.
 ## 신화 + 맵 전체 피해로 화력이 다항식 체력을 따라잡아 판이 끝나지 않던 것을 막는다 (그 전 라운드는 영향 없음)
 const LATE_ROUND := 40
-static var late_growth := 1.06
+static var late_growth := 1.055
 const ENDLESS_MAX_COUNT := 36
+
+
+static func endless_hp(index: int) -> float:
+	var growth := pow(1.0 + index / endless_hp_k, endless_hp_power)
+	return ENDLESS_BASE_HP * growth * pow(late_growth, maxi(0, index + 1 - LATE_ROUND))
+
+
+## 일반 스테이지와 첫 라운드는 index=0. 기본 방어력 차이를 유지하며 양쪽을 함께 성장시킨다.
+static func defenses(enemy: Dictionary, index: int) -> Vector2:
+	var base := Vector2(enemy.pdef, enemy.mdef)
+	var per_round := Vector2.ONE + base * 0.0125 if enemy.boss else Vector2.ONE * 0.65 + base * 0.0075
+	return base + per_round * index
 
 
 static func is_endless(stage_id: int) -> bool:
@@ -253,7 +265,7 @@ static func endless_boss_id(wave_number: int) -> String:
 ## 특수 적은 6웨이브부터 섞여 나온다
 static func endless_wave(index: int) -> Array:
 	var w := index + 1
-	var hp := ENDLESS_BASE_HP * pow(1.0 + index / endless_hp_k, endless_hp_power) * pow(late_growth, maxi(0, index + 1 - LATE_ROUND))
+	var hp := endless_hp(index)
 	var count := mini(8 + int(index * 0.7), ENDLESS_MAX_COUNT)
 	var interval := maxf(0.35, 1.0 - index * 0.02)
 	var special := w > 5

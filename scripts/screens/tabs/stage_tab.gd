@@ -161,7 +161,6 @@ func _open_new_stage(id: int) -> void:
 	var buttons := [
 		["취소", UI.CARD_HI],
 		["바로 시작", UI.PRIMARY, func():
-			Save.set_pending_start_coin_bonus(0)
 			UI.go("res://scenes/stage.tscn", func(scene): scene.stage_id = id)],
 		["광고 후 시작", UI.SUCCESS, func():
 			_start_with_coin_ad(id)],
@@ -224,9 +223,10 @@ static func open_endless_ranking(parent: Node) -> void:
 func _start_with_coin_ad(id: int) -> void:
 	if not await Ads.show_rewarded("start_coin"):
 		return
-	Save.set_pending_start_coin_bonus(Save.START_COIN_AD_BONUS)
 	UI.toast("시작 코인 +%d 적용!" % Save.START_COIN_AD_BONUS, UI.GOLD)
-	UI.go("res://scenes/stage.tscn", func(scene): scene.stage_id = id)
+	UI.go("res://scenes/stage.tscn", func(scene):
+		scene.stage_id = id
+		scene.start_coin_ad = true)
 
 
 func _chip(text: String, color: Color) -> Label:

@@ -3,9 +3,12 @@ extends Control
 
 const MAP_CELL := 72.0
 const SAVE_INTERVAL_MS := 3000
+const WEB_STEP := 0.05
+const WEB_MAX_STEPS := 100
 
 var stage_id := 1
 var resume_data := {}
+var start_coin_ad := false
 var battle: Battle
 var view: BattleView
 
@@ -40,6 +43,10 @@ var _setup_label: Label
 var _last_life := 0
 var _revive_from_give_up := false
 var _web_background: JavaScriptObject
+var _web_timer_callback: JavaScriptObject
+var _web_timer_id := -1
+var _web_last_usec := 0
+var _web_pending := 0.0
 var _next_save_ms := 0
 var _save_failed := false
 var _save_dirty := false
@@ -51,7 +58,7 @@ func _ready() -> void:
 	clip_contents = true
 	battle = Battle.new()
 	var resuming := not resume_data.is_empty()
-	battle.setup(stage_id, MAP_CELL, resuming)
+	battle.setup(stage_id, MAP_CELL, resuming, start_coin_ad)
 	if resuming:
 		EndlessRun.restore(battle, resume_data)
 		_revive_from_give_up = resume_data.from_give_up
@@ -64,6 +71,8 @@ func _ready() -> void:
 	battle.tower_selected.connect(_on_tower_selected)
 	battle.game_over.connect(_on_game_over)
 	battle.wave_started.connect(func(i: int):
+		if view.skip_fx:
+			return
 		Audio.wave()
 		_show_wave_banner(i))
 	battle.rest_started.connect(func(_reason: String): _refresh_setup_bar())
@@ -85,6 +94,11 @@ func _ready() -> void:
 		battle.rest_started.connect(func(_reason: String): _save_run.call_deferred())
 		_save_run()
 	if OS.has_feature("web"):
+		# 화면 프레임과 백그라운드 타이머가 같은 시간을 두 번 처리하지 않도록 한다.
+		battle.set_process(false)
+		_web_last_usec = Time.get_ticks_usec()
+		_web_timer_callback = JavaScriptBridge.create_callback(_on_web_timer)
+		_web_timer_id = JavaScriptBridge.get_interface("window").setInterval(_web_timer_callback, 500)
 		_web_background = JavaScriptBridge.create_callback(_on_web_background)
 		JavaScriptBridge.get_interface("document").addEventListener("visibilitychange", _web_background)
 		for event in ["blur", "pagehide"]:
@@ -95,10 +109,14 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	if _web_background:
+		JavaScriptBridge.get_interface("window").clearInterval(_web_timer_id)
 		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange", _web_background)
 		for event in ["blur", "pagehide"]:
 			JavaScriptBridge.get_interface("window").removeEventListener(event, _web_background)
-	Ads.set_live_battle(false)
+	# UI.go는 새 장면을 먼저 추가한다. 새 전투가 설정한 광고 상태는 유지한다.
+	var current := get_tree().current_scene
+	if not current or current == self or current.get_script() != get_script():
+		Ads.set_live_battle(false)
 
 
 func _notification(what: int) -> void:
@@ -109,8 +127,41 @@ func _notification(what: int) -> void:
 
 
 func _on_web_background(args: Array) -> void:
+	_advance_web_clock(Time.get_ticks_usec())
 	if args[0].type != "visibilitychange" or JavaScriptBridge.get_interface("document").hidden:
 		_background()
+
+
+func _on_web_timer(_args: Array) -> void:
+	var now := Time.get_ticks_usec()
+	if now - _web_last_usec > 200000:
+		_advance_web_clock(now)
+		_autosave()
+
+
+## 숨겨진 탭의 타이머까지 멈췄다면 복귀 후 여러 프레임에 나눠 따라잡는다.
+func _advance_web_clock(now: int) -> void:
+	var elapsed := maxf(0.0, (now - _web_last_usec) / 1000000.0)
+	_web_last_usec = now
+	if _leaving or battle.finished or battle.setup_frozen():
+		_web_pending = 0.0
+		return
+	if not battle.wave_running:
+		_web_pending = 0.0
+		battle._process(elapsed)
+		return
+	_web_pending += elapsed * battle.speed
+	view.skip_fx = _web_pending > 0.3
+	for i in WEB_MAX_STEPS:
+		if _web_pending <= 0.0:
+			break
+		var step := minf(_web_pending, WEB_STEP)
+		_web_pending -= step
+		battle.advance(step)
+		if battle.setup_frozen() or battle.finished or not battle.wave_running:
+			_web_pending = 0.0
+			break
+	view.skip_fx = false
 
 
 func _background() -> void:
@@ -118,7 +169,7 @@ func _background() -> void:
 		return
 	UI.cancel_holds.emit()
 	view.cancel_drag()
-	if not battle.setup_frozen() and not battle.revive_pending:
+	if OS.has_feature("mobile") and not OS.has_feature("web") and not battle.setup_frozen():
 		battle.paused = true
 		_refresh_hud()
 	_save_run()
@@ -772,7 +823,12 @@ func _open_help() -> void:
 	line.call("현재 범위 1~%d성 / 팀: %s. 아래 '설정'에서 바꿀 수 있습니다." % [Save.merge_auto_grade(), Save.merge_auto_team_label()], UI.TEXT)
 
 	section.call("적 방어력")
-	line.call("받는 피해 = 피해 x (1 - 방어 / (방어 + 100)). 괄호 안은 줄어드는 피해입니다.\n맵에서 체력바 옆 '물'(주황)/'마'(파랑) 표시는 그 피해가 잘 들어가는 적입니다.", UI.MUTED)
+	line.call("물리와 마법 피해는 각각 해당 방어력으로 줄어듭니다. 방어력 20까지는 1당 0.8%씩, 그 이후에는 증가폭이 줄어 최대 85%까지 피해를 막습니다.", UI.MUTED)
+	line.call("방어력 감소 스킬은 남은 방어력에 적용됩니다. 50% 감소가 두 번 겹치면 총 75% 감소하며, 최대 95%까지 낮출 수 있습니다.", UI.MUTED)
+	line.call("괄호는 피해 감소율입니다. 체력바 옆 '물'(주황)과 '마'(파랑)는 효과적인 공격 유형을 표시합니다.", UI.MUTED)
+	var index := battle.wave_index if battle.endless else 0
+	if battle.endless:
+		line.call("%d라운드 등장 기준입니다. 새로 등장하는 적은 라운드마다 체력과 두 방어력이 높아집니다." % (index + 1), UI.GOLD)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -784,7 +840,8 @@ func _open_help() -> void:
 		grid.add_child(hl)
 	for id in StageDefs.ENEMIES:
 		var e: Dictionary = StageDefs.ENEMIES[id]
-		var gap: float = e.pdef - e.mdef
+		var defenses := StageDefs.defenses(e, index)
+		var gap := defenses.x - defenses.y
 		var weak := "-"
 		var weak_color := UI.MUTED
 		if absf(gap) >= BattleView.WEAK_GAP:
@@ -794,11 +851,17 @@ func _open_help() -> void:
 		name_l.clip_text = true
 		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(name_l)
-		grid.add_child(UI.label("%d(-%d%%)" % [e.pdef, roundi(100.0 * e.pdef / (e.pdef + 100.0))], 17, BattleView.DMG_PHYSICAL))
-		grid.add_child(UI.label("%d(-%d%%)" % [e.mdef, roundi(100.0 * e.mdef / (e.mdef + 100.0))], 17, BattleView.DMG_MAGIC))
+		grid.add_child(UI.label(_defense_text(defenses.x), 17, BattleView.DMG_PHYSICAL))
+		grid.add_child(UI.label(_defense_text(defenses.y), 17, BattleView.DMG_MAGIC))
 		grid.add_child(UI.label(weak, 18, weak_color))
 	v.add_child(grid)
 	UI.modal("도움말", UI.bind_modal_scroll(UI.scroll(v)), [["닫기", UI.CARD_HI]], self)
+
+
+func _defense_text(value: float) -> String:
+	var change := -roundi(100.0 * Enemy.damage_reduction(value))
+	var sign := "+" if change > 0 else ""
+	return "%s (%s%d%%)" % [("%.1f" % value).trim_suffix(".0"), sign, change]
 
 
 ## 보스방 실루엣 클릭: 다음 보스 방어/특수효과 안내
@@ -807,7 +870,9 @@ func _show_boss_preview(type_id: String) -> void:
 		return
 	var e: Dictionary = StageDefs.ENEMIES[type_id]
 	var body := UI.vbox(12)
-	var gap: float = float(e.pdef) - float(e.mdef)
+	var index := maxi(0, battle.preview_boss_index()) if battle.endless else 0
+	var defenses := StageDefs.defenses(e, index)
+	var gap := defenses.x - defenses.y
 	var weak := "없음"
 	var weak_color := UI.MUTED
 	if absf(gap) >= BattleView.WEAK_GAP:
@@ -815,8 +880,10 @@ func _show_boss_preview(type_id: String) -> void:
 		weak_color = BattleView.DMG_MAGIC if gap > 0 else BattleView.DMG_PHYSICAL
 	body.add_child(UI.label(e.name, 32, UI.DANGER if e.boss else UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
 	var stats := UI.vbox(6)
-	stats.add_child(UI.label("물리 방어력  %d  (피해 -%d%%)" % [e.pdef, roundi(100.0 * e.pdef / (e.pdef + 100.0))], 24, BattleView.DMG_PHYSICAL))
-	stats.add_child(UI.label("마법 저항력  %d  (피해 -%d%%)" % [e.mdef, roundi(100.0 * e.mdef / (e.mdef + 100.0))], 24, BattleView.DMG_MAGIC))
+	if battle.endless:
+		stats.add_child(UI.label("%d라운드 등장 예정" % (index + 1), 24, UI.GOLD))
+	stats.add_child(UI.label("물리 방어력  " + _defense_text(defenses.x), 24, BattleView.DMG_PHYSICAL))
+	stats.add_child(UI.label("마법 방어력  " + _defense_text(defenses.y), 24, BattleView.DMG_MAGIC))
 	stats.add_child(UI.label("약점  %s" % weak, 24, weak_color))
 	body.add_child(stats)
 	body.add_child(UI.wrap_label("특수 효과\n%s" % StageDefs.enemy_special_text(e), 24, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
@@ -900,13 +967,19 @@ func _refresh_hud() -> void:
 
 
 func _process(_delta: float) -> void:
-	if battle.endless and not _leaving and not battle.finished and Time.get_ticks_msec() >= _next_save_ms:
-		if _save_dirty or (battle.wave_running and not battle.setup_frozen()):
-			_save_run()
+	if _web_timer_id >= 0:
+		_advance_web_clock(Time.get_ticks_usec())
+	_autosave()
 	# 공격 속도 버프 등으로 바뀌는 능력치를 카드에 계속 반영
 	if _card.visible and battle.selected:
 		_fill_stats(battle.selected)
 		_fit_upgrades()
+
+
+func _autosave() -> void:
+	if battle.endless and not _leaving and not battle.finished and Time.get_ticks_msec() >= _next_save_ms:
+		if _save_dirty or (battle.wave_running and not battle.setup_frozen()):
+			_save_run()
 
 
 func _on_tower_selected(t: Tower) -> void:
@@ -980,6 +1053,8 @@ func _fill_move_cd(t: Tower) -> void:
 
 
 func _show_floating(text: String, at: Vector2, color: Color) -> void:
+	if view.skip_fx:
+		return
 	var l := UI.outlined(text, 30, color, 8)
 	_float_layer.add_child(l)
 	l.reset_size()
@@ -991,6 +1066,8 @@ func _show_floating(text: String, at: Vector2, color: Color) -> void:
 
 
 func _show_message(text: String, color: Color) -> void:
+	if view.skip_fx:
+		return
 	var l := UI.outlined(text, 40, color, 10)
 	_float_layer.add_child(l)
 	l.reset_size()
@@ -1337,7 +1414,16 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 		v.add_child(UI.label("받을 수 있는 미션 보상이 있어요! (메인 화면 > 미션)", 24, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	var title := "야근 종료" if battle.endless else ("승리!" if won else "패배")
 	var buttons := [
-		["다시 하기", UI.CARD_HI, func(): UI.go("res://scenes/stage.tscn", func(s): s.stage_id = stage_id)],
+		["다시 하기", UI.CARD_HI, _retry],
 		["메인 화면", UI.PRIMARY, func(): UI.go("res://scenes/main.tscn")],
 	]
 	UI.modal(title, v, buttons, self, false)
+
+
+func _retry() -> void:
+	if _leaving or not battle.finished:
+		return
+	_leaving = true
+	# 결과 화면에서는 스테이지 번호만 넘긴다. 이어하기 데이터와 입장 광고는 판마다 분리한다.
+	var id := battle.stage_id
+	UI.go("res://scenes/stage.tscn", func(scene): scene.stage_id = id)

@@ -370,10 +370,10 @@
     "hr2": {
       "skillId": "hr2",
       "skillName": "사무 지원",
-      "skillDescription": "사거리 3칸 안의 적 방어력을 4초 동안 15 낮춥니다.",
+      "skillDescription": "3칸 안의 적 물리/마법 방어력을 4초 동안 각각 15% 낮춥니다.",
       "skillImagePath": "skills/hr/hr2.png",
       "summoneeImagePath": "summons/hr/hr2e.png",
-      "mult": 15,
+      "mult": 0.15,
       "duration": 4,
       "cooldown": 6,
       "range": 3

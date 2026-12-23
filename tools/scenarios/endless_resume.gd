@@ -19,8 +19,9 @@ func run(dev) -> void:
 	t.buff_speed(0.3, 0.5)
 	t.buff_cooldown(0.1, 0.5)
 	t.skill._elapsed = 3.75
-	e.pdef = 20
-	e.reduce_defense(10, 0, 1.0)
+	e.set_base_defense(Vector2(20, 40))
+	e.reduce_defense(0.5, 0.5, 1.0)
+	e.reduce_defense(0.3, 0.3, 0.5)
 	b.schedule_effect("damage", [e], 0.5, 2, 0, 2)
 	b.add_projectile(t.center(), e, 1, 1, null, 20, 1)
 	b.select(t)
@@ -29,6 +30,9 @@ func run(dev) -> void:
 	b.wave_index = 6
 	b.event_id = "overtime_pay"
 	b.coin_mult = 2
+	stage._background()
+	assert(not b.paused and EndlessRun.read().coins == b.coins)
+	stage._toggle_pause()
 	stage._background()
 	var left := b.round_left
 	var state := b.rng.state
@@ -52,6 +56,7 @@ func run(dev) -> void:
 	t = b.towers[0]
 	assert(t.target == e and e.pos == pos and b.projectiles[0].target == e)
 	assert(t.skill._elapsed == 3.75 and t.attack_buff == 0.5)
+	assert(is_equal_approx(e.pdef, 7) and is_equal_approx(e.mdef, 14))
 	var hp := e.hp
 	b._run_tasks(0.5)
 	assert(e.hp < hp and e.pdef == 10 and t.cooldown_reduction == 0 and t.speed_buff == 0)
@@ -86,6 +91,6 @@ func run(dev) -> void:
 	await UI.go("res://scenes/stage.tscn", func(s): s.stage_id = 1)
 	stage = get_tree().current_scene
 	stage._background()
-	assert(stage.battle.paused and EndlessRun.read().is_empty())
+	assert(not stage.battle.paused and EndlessRun.read().is_empty())
 	dev.say("endless_resume PASS")
 	dev.finish()

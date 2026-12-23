@@ -283,7 +283,7 @@ func _apply(t: Tower) -> bool:
 			if targets.is_empty():
 				return false
 			for e: Enemy in targets:
-				e.reduce_defense(50, 50, duration)
+				e.reduce_defense(0.5, 0.5, duration)
 			for ally: Tower in battle.towers:
 				ally.buff_speed(mult, duration)
 			return true
@@ -311,7 +311,7 @@ func _apply(t: Tower) -> bool:
 			if targets.is_empty():
 				return false
 			for e: Enemy in targets:
-				e.reduce_defense(30, 30, duration)
+				e.reduce_defense(0.3, 0.3, duration)
 				if not e.is_boss():
 					e.stun(1.0)
 			for ally: Tower in battle.towers:

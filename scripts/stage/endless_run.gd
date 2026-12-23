@@ -2,7 +2,7 @@
 class_name EndlessRun
 extends RefCounted
 
-const VERSION := 1
+const VERSION := 2
 const PATH := "user://endless.run"
 const WEB_KEY := "CompanyDefense.endless"
 const BATTLE_FIELDS := [
@@ -12,7 +12,7 @@ const BATTLE_FIELDS := [
 	"run_seed", "_time", "_pending", "_since_spawn", "_spawn_delay",
 ]
 const ENEMY_FIELDS := [
-	"type_id", "pos", "max_hp", "hp", "pdef", "mdef", "progress", "_path_index", "anchored",
+	"type_id", "pos", "max_hp", "hp", "spawn_index", "base_defense", "progress", "_path_index", "anchored",
 	"stun_left", "slow_left", "slow_factor", "shield", "ability_timer", "hold", "haste_left",
 	"haste_factor", "cloak_left", "dash_left", "_since_hit",
 ]
@@ -81,6 +81,7 @@ static func restore(battle: Battle, data: Dictionary) -> void:
 	for row in data.enemies:
 		var e := Enemy.new(row.type_id, row.max_hp, battle)
 		_apply(e, ENEMY_FIELDS, row)
+		e.set_base_defense(row.base_defense)
 		e.hp_trail = e.hp_ratio()
 		battle.enemies.append(e)
 	battle._update_blocking()
@@ -101,6 +102,9 @@ static func restore(battle: Battle, data: Dictionary) -> void:
 		var item: Dictionary = task.duplicate()
 		var pool := battle.towers if task.on_towers else battle.enemies
 		item.targets = task.targets.map(func(i): return pool[i])
+		if task.kind == "defense_ratio":
+			for enemy: Enemy in item.targets:
+				enemy.add_defense_factor(Vector2(task.a, task.b))
 		battle._tasks.append(item)
 	# 정비는 end_rest()가 다음 라운드를 여므로 수동 일시정지와 겹치지 않게 한다.
 	battle.paused = not battle.resting and (battle.wave_running or battle.revive_pending)
@@ -134,7 +138,7 @@ static func read() -> Dictionary:
 	if text.length() <= 64 or text.substr(64).sha256_text() != text.left(64):
 		return {}
 	var data = Marshalls.base64_to_variant(text.substr(64), false)
-	if not data is Dictionary or data.get("version") != VERSION or data.get("owner") != Account.uid:
+	if not data is Dictionary or data.get("version") not in [1, VERSION] or data.get("owner") != Account.uid:
 		return {}
 	var id: int = data.get("stage_id", 0)
 	if not StageDefs.STAGES.has(id) or not StageDefs.is_endless(id) or not Save.is_stage_unlocked(id):
@@ -145,6 +149,14 @@ static func read() -> Dictionary:
 	for row in data.enemies:
 		if not StageDefs.ENEMIES.has(row.type_id):
 			return {}
+	if data.version == 1:
+		# 이미 등장한 적과 대기열은 기존 능력치를 유지한다. 고정 감소분은 기존 타이머가 복구한다.
+		for row in data.enemies:
+			row.spawn_index = 0
+			row.base_defense = Vector2(row.pdef, row.mdef)
+		for spawn in data._pending:
+			spawn.append(0)
+		data.version = VERSION
 	return data
 
 

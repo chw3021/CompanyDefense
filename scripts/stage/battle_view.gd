@@ -18,6 +18,7 @@ const FLOW := Color(0.95, 0.6, 0.25, 0.55)
 const FLOOR := Color("e3f1ff")  # 스테이지 색조(def.tint)를 곱해 쓰는 바닥 타일 기본색
 
 var battle: Battle
+var skip_fx := false  # 웹에서 밀린 전투를 처리할 때 연출을 쌓지 않는다.
 var map_size: float
 var ci: CanvasItem   # 지금 그리고 있는 레이어
 
@@ -883,6 +884,8 @@ func _shake_screen(amount: float) -> void:
 
 
 func _on_enemy_spawned(e: Enemy) -> void:
+	if skip_fx:
+		return
 	if e.is_boss():
 		Audio.boss()
 		_shake_screen(0.8)
@@ -891,6 +894,8 @@ func _on_enemy_spawned(e: Enemy) -> void:
 
 
 func _on_enemy_damaged(e: Enemy, amount: float, magic_share: float) -> void:
+	if skip_fx:
+		return
 	var entry: Array = _dmg.get(e, [0.0, 0.0, 0.0])
 	entry[0] += amount
 	entry[1] += amount * magic_share
@@ -898,6 +903,8 @@ func _on_enemy_damaged(e: Enemy, amount: float, magic_share: float) -> void:
 
 
 func _on_enemy_died(e: Enemy) -> void:
+	if skip_fx:
+		return
 	_flush_damage(e)
 	var c := battle.cell
 	# 사무기기가 터지며 종이가 흩날린다
@@ -915,6 +922,8 @@ func _on_enemy_died(e: Enemy) -> void:
 
 
 func _on_enemy_escaped(e: Enemy) -> void:
+	if skip_fx:
+		return
 	_dmg.erase(e)
 	if e.type.get("bonus", false):
 		return  # 금고는 놓쳐도 목숨이 줄지 않으니 경고 연출 없이
@@ -924,6 +933,8 @@ func _on_enemy_escaped(e: Enemy) -> void:
 
 
 func _on_enemy_ability(e: Enemy) -> void:
+	if skip_fx:
+		return
 	var c := battle.cell
 	var radius: float = e.type.get("radius", 0.0) * c
 	if e.type.has("haste"):
@@ -946,6 +957,8 @@ func _on_enemy_ability(e: Enemy) -> void:
 
 
 func _on_enemy_split(parent: Enemy, _children: Array) -> void:
+	if skip_fx:
+		return
 	# 상자가 터지며 골판지 조각이 흩어진다
 	_burst("paper", parent.pos, 6, battle.cell * 2.6, 0.7, battle.cell * 0.16, Color("c9915a"))
 
@@ -972,6 +985,8 @@ func _on_tower_placed(t: Tower, promoted: bool) -> void:
 
 ## 근접(영업팀): 금빛 휘두르기와 흩날리는 명함. 등급이 높을수록 크고 화려하게
 func _on_tower_attacked(t: Tower, target: Enemy, melee: bool) -> void:
+	if skip_fx:
+		return
 	if melee:
 		Audio.hit()
 		Audio.impact()
@@ -992,6 +1007,8 @@ func _on_tower_attacked(t: Tower, target: Enemy, melee: bool) -> void:
 
 ## 원거리 기본 공격이 맞았을 때 (개발팀: 픽셀이 튐, 인사팀: 도장 자국)
 func _on_projectile_hit(p: Dictionary) -> void:
+	if skip_fx:
+		return
 	Audio.impact()
 	if p.sheet != null:
 		return
@@ -1020,6 +1037,8 @@ func _enemies_near(at: Vector2, radius: float) -> Array:
 
 
 func _on_skill_cast(t: Tower) -> void:
+	if skip_fx:
+		return
 	var c := battle.cell
 	var color: Color = GameData.TEAM_COLORS[t.team]
 	var sk: Skill = t.skill

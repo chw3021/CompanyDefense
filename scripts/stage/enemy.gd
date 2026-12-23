@@ -11,6 +11,11 @@ var battle  # Battle
 var pos: Vector2
 var max_hp: float
 var hp: float
+var spawn_index := 0
+var base_defense: Vector2
+var _defense_factors: Array[Vector2] = []
+var _physical_taken: float
+var _magic_taken: float
 var pdef: float
 var mdef: float
 var speed_px: float
@@ -38,15 +43,15 @@ var _path_index := 0
 var _bob := randf() * TAU
 
 
-func _init(p_type_id: String, health: float, p_battle) -> void:
+func _init(p_type_id: String, health: float, p_battle, index := 0) -> void:
 	type_id = p_type_id
 	type = StageDefs.ENEMIES[type_id]
 	battle = p_battle
 	pos = battle.path[0]
 	max_hp = health
 	hp = health
-	pdef = type.pdef
-	mdef = type.mdef
+	spawn_index = index
+	set_base_defense(StageDefs.defenses(type, index))
 	speed_px = type.speed * battle.cell
 	size = battle.cell * 0.62 * type.scale
 	max_shield = health * type.get("shield", 0.0)
@@ -202,7 +207,52 @@ func _update_ability(delta: float) -> void:
 		battle.on_enemy_ability(self)
 
 
-## 물리/마법 피해에 방어력 적용: 피해 x (1 - 방어/(방어+100)). 보호막이 먼저 막는다
+## 방어력 20까지 1당 0.8%p. 경계에서 값과 기울기가 이어지도록 로그의 폭을 정한다.
+const LINEAR_END := 20.0
+const LINEAR_RATE := 0.008
+const LOG_SCALE := 0.26
+const MAX_MITIGATION := 0.85
+const MAX_AMPLIFICATION := 0.5
+const MAX_SHRED := 0.95
+
+
+static func damage_reduction(defense: float) -> float:
+	if defense < 0.0:
+		return MAX_AMPLIFICATION * defense / (MAX_AMPLIFICATION / LINEAR_RATE - defense)
+	if defense <= LINEAR_END:
+		return LINEAR_RATE * defense
+	var extra := LOG_SCALE * log(1.0 + (defense - LINEAR_END) * LINEAR_RATE / LOG_SCALE)
+	return minf(MAX_MITIGATION, LINEAR_RATE * LINEAR_END + extra)
+
+
+func set_base_defense(value: Vector2) -> void:
+	base_defense = value
+	_refresh_defense()
+
+
+## 상한 적용 전의 효과들을 보존해 만료 순서에 관계없이 남은 효과만 적용한다.
+func _refresh_defense() -> void:
+	var factor := Vector2.ONE
+	for f in _defense_factors:
+		factor *= f
+	# 비율 감소는 양수 방어력에만 적용한다.
+	pdef = base_defense.x * maxf(1.0 - MAX_SHRED, factor.x) if base_defense.x > 0 else base_defense.x
+	mdef = base_defense.y * maxf(1.0 - MAX_SHRED, factor.y) if base_defense.y > 0 else base_defense.y
+	_physical_taken = 1.0 - damage_reduction(pdef)
+	_magic_taken = 1.0 - damage_reduction(mdef)
+
+
+func add_defense_factor(factor: Vector2) -> void:
+	_defense_factors.append(factor)
+	_refresh_defense()
+
+
+func remove_defense_factor(factor: Vector2) -> void:
+	_defense_factors.erase(factor)
+	_refresh_defense()
+
+
+## 물리/마법 피해를 각각 보정한 뒤 보호막부터 차감한다.
 func damage(physical: float, magic: float) -> void:
 	if dead:
 		return
@@ -211,8 +261,8 @@ func damage(physical: float, magic: float) -> void:
 			miss_text_cd = 0.5
 			battle.floating.emit("빗나감", pos + Vector2(0, -size * 0.6), UI.MUTED)
 		return
-	var p := physical * (1.0 - pdef / (pdef + 100.0))
-	var m := magic * (1.0 - mdef / (mdef + 100.0))
+	var p := physical * _physical_taken
+	var m := magic * _magic_taken
 	var raw := p + m
 	hit_flash = 0.12
 	_since_hit = 0.0
@@ -236,15 +286,12 @@ func kill() -> void:
 	battle.on_enemy_killed(self)
 
 
-func reduce_defense(physical_reduction: float, magic_reduction: float, duration: float) -> void:
-	if dead:
+func reduce_defense(physical_ratio: float, magic_ratio: float, duration: float) -> void:
+	if dead or duration <= 0:
 		return
-	# 실제로 깎인 양만 나중에 되돌린다
-	var p := minf(physical_reduction, pdef)
-	var m := minf(magic_reduction, mdef)
-	pdef -= p
-	mdef -= m
-	battle.schedule_effect("defense", [self], duration, p, m)
+	var factor := Vector2.ONE - Vector2(physical_ratio, magic_ratio).clamp(Vector2.ZERO, Vector2.ONE)
+	add_defense_factor(factor)
+	battle.schedule_effect("defense_ratio", [self], duration, factor.x, factor.y)
 
 
 ## 그릴 때 쓰는 살짝 통통 튀는 오프셋

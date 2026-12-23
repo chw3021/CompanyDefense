@@ -19,6 +19,7 @@ const PROFILES := {
 }
 
 var dev
+var first_seed := 302101
 var hp_scale := 0.0  # --dev-hp-scale=1.3 으로 스테이지의 hp_scale 을 덮어쓴다 (0 이면 그대로)
 
 
@@ -31,6 +32,8 @@ func run(p_dev) -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--dev-runs="):
 			runs = int(arg.trim_prefix("--dev-runs="))
+		elif arg.begins_with("--dev-first-seed="):
+			first_seed = maxi(1, int(arg.trim_prefix("--dev-first-seed=")))
 		elif arg.begins_with("--dev-stages="):
 			stages = Array(arg.trim_prefix("--dev-stages=").split(",")).map(func(s): return int(s))
 		elif arg.begins_with("--dev-profiles="):
@@ -82,6 +85,9 @@ func _aggregate(stage_id: int, profile: String, bot: String, runs: int) -> Dicti
 	leaks.fill(0.0)
 	var grade_hist := {}
 	for i in runs:
+		# 배치 셔플과 전투용 난수 모두 고정해 같은 조건에서 변경 전후를 비교한다.
+		seed(first_seed + i)
+		Save.set_pending_run_seed(first_seed + i)
 		var r := _play(stage_id, profile, bot)
 		if r.won:
 			wins += 1
@@ -98,14 +104,20 @@ func _aggregate(stage_id: int, profile: String, bot: String, runs: int) -> Dicti
 		"avg_time": time_sum / runs,
 		"leaks_per_wave": leaks.map(func(v): return snappedf(v / runs, 0.1)),
 		"max_grade_hist": grade_hist,
-		"endless": endless, "wave_p10_50_90": _percentiles(reached),
+		"endless": endless, "wave_p10_50_90": _percentiles(reached), "rounds": reached, "first_seed": first_seed,
 	}
 
 
 func _percentiles(values: Array) -> Array:
 	var sorted := values.duplicate()
 	sorted.sort()
-	return [0.1, 0.5, 0.9].map(func(q): return sorted[mini(sorted.size() - 1, int(q * sorted.size()))])
+	# 짝수 판에서도 가운데 두 기록의 평균을 중앙값으로 표시한다.
+	var result := []
+	for q in [0.1, 0.5, 0.9]:
+		var pos: float = q * (sorted.size() - 1)
+		var low := floori(pos)
+		result.append(snappedf(lerpf(sorted[low], sorted[ceili(pos)], pos - low), 0.1))
+	return result
 
 
 func _make_user(profile: String) -> Dictionary:
@@ -135,8 +147,17 @@ func _play(stage_id: int, profile: String, bot: String) -> Dictionary:
 	leaks.resize(battle.wave_count() if battle.wave_count() > 0 else ENDLESS_SLOTS)
 	leaks.fill(0)
 	var last_life := battle.life
+	var tick := 0
 	while not battle.finished and battle.game_time() < MAX_TIME:
-		_act(battle, bot)
+		# 모달이 없는 시뮬레이션에서는 정비와 부활 대기를 직접 처리한다.
+		if battle.revive_pending:
+			battle.decline_revive()
+			break
+		if battle.resting:
+			battle.end_rest()
+		if tick % 5 == 0:
+			_act(battle, bot)
+		tick += 1
 		battle._process(STEP)
 		if battle.life < last_life:
 			leaks[mini(battle.wave_index, leaks.size() - 1)] += last_life - battle.life
@@ -165,6 +186,9 @@ func _act(battle: Battle, bot: String) -> void:
 					_merge_team(battle, a, b, teams)
 				return
 	var free := battle.towers.size() < battle.desk_cells.size()
+	if free and bot == "smart" and battle.relics > 0:
+		battle.place_special(battle.roll_special_id())
+		return
 	if battle.coins >= Battle.SPAWN_COST and free:
 		if teams.is_empty():
 			battle.hire()

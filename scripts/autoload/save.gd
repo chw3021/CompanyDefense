@@ -319,18 +319,6 @@ func grant_corp_from_ad() -> int:
 	return CORP_AD_AMOUNT
 
 
-func set_pending_start_coin_bonus(amount: int) -> void:
-	settings.set_value("game", "pending_start_coin", amount)
-	settings.save(SETTINGS_PATH)
-
-
-func take_pending_start_coin_bonus() -> int:
-	var n := int(settings.get_value("game", "pending_start_coin", 0))
-	settings.set_value("game", "pending_start_coin", 0)
-	settings.save(SETTINGS_PATH)
-	return n
-
-
 func ads_removed() -> bool:
 	return bool(user.get("ads_removed", false))
 
