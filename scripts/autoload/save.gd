@@ -592,18 +592,43 @@ func record_session(session: Dictionary) -> void:
 	save()
 
 
-func claim_daily(m: Dictionary) -> bool:
-	if m.claimed or not Missions.daily_done(m):
+## 현재 탭의 기본 보상만 지급한다. 여러 단계를 받아도 저장과 변경 알림은 한 번만 한다.
+func claim_all_mission_rewards(daily: bool) -> int:
+	if not has_user():
+		return 0
+	var count := 0
+	if daily:
+		for m in Missions.daily(user).missions:
+			if claim_daily(m, false):
+				count += 1
+		if claim_daily_bonus(false):
+			count += 1
+	else:
+		for a in Missions.ACHIEVEMENTS:
+			while claim_achievement(a, false):
+				count += 1
+	if count > 0:
+		save()
+	return count
+
+
+func claim_daily(m: Dictionary, persist := true) -> bool:
+	if m.claimed or not Missions.daily_done(m) or not _is_today_mission(m):
 		return false
 	m.claimed = true
 	user.gold += int(Missions.daily_def(m.id).gold)
-	save()
+	if persist:
+		save()
 	return true
+
+
+func _is_today_mission(m: Dictionary) -> bool:
+	return Missions.daily(user).missions.any(func(current): return is_same(current, m))
 
 
 ## 일일 미션 광고 추가 보상 (골드 절반, 미션당 1회)
 func claim_daily_ad_bonus(m: Dictionary) -> bool:
-	if not m.claimed or m.get("ad_bonus", false):
+	if not m.claimed or m.get("ad_bonus", false) or not _is_today_mission(m):
 		return false
 	m["ad_bonus"] = true
 	user.gold += int(Missions.daily_def(m.id).gold) / 2
@@ -611,14 +636,15 @@ func claim_daily_ad_bonus(m: Dictionary) -> bool:
 	return true
 
 
-func claim_daily_bonus() -> bool:
+func claim_daily_bonus(persist := true) -> bool:
 	var d := Missions.daily(user)
 	if d.bonus_claimed or not Missions.daily_all_done(user):
 		return false
 	d.bonus_claimed = true
 	user.gold += Missions.DAILY_BONUS_GOLD
 	user.time += Missions.DAILY_BONUS_TIME
-	save()
+	if persist:
+		save()
 	return true
 
 
@@ -633,7 +659,7 @@ func claim_daily_bonus_ad() -> bool:
 	return true
 
 
-func claim_achievement(a: Dictionary) -> bool:
+func claim_achievement(a: Dictionary, persist := true) -> bool:
 	if not Missions.achievement_ready(user, a):
 		return false
 	var tier := Missions.next_tier(user, a)
@@ -641,7 +667,8 @@ func claim_achievement(a: Dictionary) -> bool:
 	claimed[a.id] = Missions.claimed_tiers(user, a) + 1
 	user["achievements"] = claimed
 	user.gold += int(tier[1])
-	save()
+	if persist:
+		save()
 	return true
 
 

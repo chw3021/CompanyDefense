@@ -114,8 +114,7 @@ static func achievement_ready(user: Dictionary, a: Dictionary) -> bool:
 	return not tier.is_empty() and stat_value(user, a.stat) >= int(tier[0])
 
 
-## 지금 받을 수 있는 보상 개수 (메인 화면 배지)
-static func claimable_count(user: Dictionary) -> int:
+static func daily_claimable_count(user: Dictionary) -> int:
 	if user.is_empty():
 		return 0
 	var n := 0
@@ -125,10 +124,23 @@ static func claimable_count(user: Dictionary) -> int:
 			n += 1
 	if daily_all_done(user) and not d.bonus_claimed:
 		n += 1
+	return n
+
+
+## 같은 업적에서 한 번에 여러 단계가 열리면 각각 한 건으로 센다.
+static func achievement_claimable_count(user: Dictionary) -> int:
+	var n := 0
 	for a in ACHIEVEMENTS:
-		if achievement_ready(user, a):
+		var value := stat_value(user, a.stat)
+		for i in range(claimed_tiers(user, a), a.tiers.size()):
+			if value < int(a.tiers[i][0]):
+				break
 			n += 1
 	return n
+
+
+static func claimable_count(user: Dictionary) -> int:
+	return daily_claimable_count(user) + achievement_claimable_count(user)
 
 
 ## 전투 한 판의 기록을 누적 기록과 오늘 미션에 반영 (저장은 부르는 쪽이)

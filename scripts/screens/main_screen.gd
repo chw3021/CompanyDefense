@@ -426,31 +426,108 @@ func _fill_mails(list: VBoxContainer) -> void:
 
 # ------------------------------------------------------------------ 미션 / 업적
 
+class MissionList extends VBoxContainer:
+	signal refresh_requested
+	var daily := true
+	var ready_end := 0
+	var heading := UI.label("미션", 36, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	var receipt: Tween
+
+	func show_receipt(message: String) -> void:
+		if receipt:
+			receipt.kill()
+		heading.text = message
+		heading.add_theme_color_override("font_color", UI.GOLD)
+		receipt = create_tween()
+		receipt.tween_interval(1.5)
+		receipt.tween_callback(func():
+			heading.text = "미션"
+			heading.add_theme_color_override("font_color", UI.TEXT))
+
+	# 먼저 받을 수 있는 카드만 앞으로 옮기고, 같은 그룹 안에서는 기존 순서를 유지한다.
+	func add_reward(card: Control, state: String) -> void:
+		add_child(card)
+		if state == "ready":
+			move_child(card, ready_end)
+			ready_end += 1
+
+
+func _mission_tab_badge(tab: Button) -> Label:
+	var badge := UI.label("", 23, UI.OUTLINE, HORIZONTAL_ALIGNMENT_CENTER)
+	badge.name = "RewardCount"
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("normal", UI.box(UI.GOLD, 17, 2))
+	tab.add_child(badge)
+	badge.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	badge.offset_left = -58
+	badge.offset_right = -14
+	badge.offset_top = -21
+	badge.offset_bottom = 15
+	return badge
+
+
 func open_missions() -> void:
-	var list := UI.vbox(12)
+	var list := MissionList.new()
+	list.add_theme_constant_override("separation", 12)
 	var scroll := UI.bind_modal_scroll(UI.scroll(list), 560, 600)
 	var tabs := UI.hbox(10)
 	var daily_tab := UI.button("일일 미션", UI.PRIMARY, Callable(), 26)
 	var achieve_tab := UI.button("업적", UI.CARD_HI, Callable(), 26)
-	var switch_tab := func(daily: bool):
-		UI.recolor(daily_tab, UI.PRIMARY if daily else UI.CARD_HI)
-		UI.recolor(achieve_tab, UI.CARD_HI if daily else UI.PRIMARY)
-		if daily:
-			_fill_daily(list)
-		else:
-			_fill_achievements(list)
-		scroll.scroll_vertical = 0
-	daily_tab.pressed.connect(switch_tab.bind(true))
-	achieve_tab.pressed.connect(switch_tab.bind(false))
+	var daily_badge := _mission_tab_badge(daily_tab)
+	var achieve_badge := _mission_tab_badge(achieve_tab)
 	for b in [daily_tab, achieve_tab]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 72
 		tabs.add_child(b)
+	var actions := UI.hbox(10)
+	var close := UI.button("닫기", UI.CARD_HI, Callable(), 28)
+	var claim_all := UI.button("일괄 수령", UI.SUCCESS, func():
+		var gold := Save.gold()
+		var time := int(Save.user.time)
+		var count := Save.claim_all_mission_rewards(list.daily)
+		if count > 0:
+			var summary := "%d건 수령  ·  골드 +%d" % [count, Save.gold() - gold]
+			if Save.user.time > time:
+				summary += "  ·  시간 +%d" % (Save.user.time - time)
+			list.show_receipt(summary)
+		list.refresh_requested.emit(), 28)
+	for b in [close, claim_all]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 76
+		actions.add_child(b)
+	claim_all.size_flags_stretch_ratio = 1.5
+	list.refresh_requested.connect(func():
+		var daily_count := Missions.daily_claimable_count(Save.user)
+		var achieve_count := Missions.achievement_claimable_count(Save.user)
+		daily_badge.text = str(daily_count)
+		daily_badge.visible = daily_count > 0
+		achieve_badge.text = str(achieve_count)
+		achieve_badge.visible = achieve_count > 0
+		var count := daily_count if list.daily else achieve_count
+		claim_all.disabled = count == 0
+		claim_all.text = "일괄 수령 (%d)" % count if count > 0 else "일괄 수령"
+		_clear_box(list)
+		list.ready_end = 0
+		if list.daily:
+			_fill_daily(list)
+		else:
+			_fill_achievements(list))
+	var switch_tab := func(daily: bool):
+		list.daily = daily
+		UI.recolor(daily_tab, UI.PRIMARY if daily else UI.CARD_HI)
+		UI.recolor(achieve_tab, UI.CARD_HI if daily else UI.PRIMARY)
+		list.refresh_requested.emit()
+		scroll.scroll_vertical = 0
+	daily_tab.pressed.connect(switch_tab.bind(true))
+	achieve_tab.pressed.connect(switch_tab.bind(false))
 	var v := UI.vbox(14)
+	v.add_child(list.heading)
 	v.add_child(tabs)
 	v.add_child(scroll)
+	v.add_child(actions)
 	switch_tab.call(true)
-	UI.modal("미션", v, [["닫기", UI.CARD_HI]], self)
+	var modal := UI.modal("", v, [], self)
+	close.pressed.connect(UI.close_modal.bind(modal))
 
 
 func _clear_box(list: VBoxContainer) -> void:
@@ -461,122 +538,107 @@ func _clear_box(list: VBoxContainer) -> void:
 		child.queue_free()
 
 
-func _fill_daily(list: VBoxContainer) -> void:
-	_clear_box(list)
+func _fill_daily(list: MissionList) -> void:
 	var left := Missions.seconds_until_reset()
 	list.add_child(UI.label("매일 자정에 새 미션 (%d시간 %d분 남음)" % [left / 3600, left % 3600 / 60], 24, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	list.ready_end = 1
 	var d := Missions.daily(Save.user)
-	var sorted: Array = d.missions.duplicate()
-	sorted.sort_custom(func(a, b): return Missions.daily_done(a) and not a.claimed and (b.claimed or not Missions.daily_done(b)))
-	for m: Dictionary in sorted:
-		var mission: Dictionary = m
+	var done := 0
+	for mission: Dictionary in d.missions:
 		var def := Missions.daily_def(mission.id)
-		var state := "claimed" if mission.claimed else ("ready" if Missions.daily_done(mission) else "progress")
-		var claimed_daily: bool = bool(mission.get("claimed", false))
-		var had_daily_ad: bool = bool(mission.get("ad_bonus", false))
-		# 광고 +50% 는 받기 완료 후에만 노출
-		var show_daily_ad: bool = claimed_daily and not had_daily_ad
-		list.add_child(_mission_card(def.desc % def.goal, "", int(mission.progress), int(def.goal), int(def.gold), 0, state,
-				_daily_claim.bind(mission, list), show_daily_ad, _daily_ad.bind(mission, list)))
-	var done: int = d.missions.filter(func(x): return Missions.daily_done(x)).size()
-	var bonus_state := "claimed" if d.bonus_claimed else ("ready" if Missions.daily_all_done(Save.user) else "progress")
-	var bonus_claimed_flag: bool = bool(d.get("bonus_claimed", false))
-	var bonus_ad_flag: bool = bool(d.get("bonus_ad", false))
-	var show_bonus_ad: bool = bonus_claimed_flag and not bonus_ad_flag
-	list.add_child(_mission_card("오늘의 미션 모두 완료", "보너스", done, d.missions.size(), Missions.DAILY_BONUS_GOLD,
-			Missions.DAILY_BONUS_TIME, bonus_state, _daily_bonus_claim.bind(list), show_bonus_ad, _daily_bonus_ad.bind(list)))
+		var completed := Missions.daily_done(mission)
+		if completed:
+			done += 1
+		var state := "claimed" if mission.claimed else ("ready" if completed else "progress")
+		var show_ad: bool = mission.claimed and not mission.get("ad_bonus", false)
+		list.add_reward(_mission_card(def.desc % def.goal, "", int(mission.progress), int(def.goal), int(def.gold), 0, state,
+				_daily_claim.bind(mission, list), show_ad, _daily_ad.bind(mission, list)), state)
+	var bonus_state := "claimed" if d.bonus_claimed else ("ready" if done == d.missions.size() else "progress")
+	var show_bonus_ad: bool = d.bonus_claimed and not d.get("bonus_ad", false)
+	list.add_reward(_mission_card("오늘의 미션 모두 완료", "보너스", done, d.missions.size(), Missions.DAILY_BONUS_GOLD,
+			Missions.DAILY_BONUS_TIME, bonus_state, _daily_bonus_claim.bind(list), show_bonus_ad, _daily_bonus_ad.bind(list)), bonus_state)
 
 
-func _daily_claim(mission: Dictionary, list: VBoxContainer) -> void:
+func _daily_claim(mission: Dictionary, list: MissionList) -> void:
 	if Save.claim_daily(mission):
-		UI.toast("보상을 받았습니다!", UI.GOLD)
-	refresh_top_bar()
-	_fill_daily(list)
+		list.show_receipt("보상을 받았습니다!")
+	list.refresh_requested.emit()
 
 
-func _daily_ad(mission: Dictionary, list: VBoxContainer) -> void:
-	if not bool(mission.get("claimed", false)) or bool(mission.get("ad_bonus", false)):
-		_fill_daily(list)
+func _daily_ad(mission: Dictionary, list: MissionList) -> void:
+	if not mission.claimed or mission.get("ad_bonus", false):
 		return
 	if not await Ads.show_rewarded("mission_bonus"):
 		return
-	if Save.claim_daily_ad_bonus(mission):
-		UI.toast("미션 추가 보상을 받았습니다!", UI.GOLD)
-	refresh_top_bar()
-	_fill_daily(list)
+	var granted := Save.claim_daily_ad_bonus(mission)
+	if is_instance_valid(list):
+		if granted:
+			list.show_receipt("미션 추가 보상 수령 완료")
+		list.refresh_requested.emit()
 
 
-func _daily_bonus_claim(list: VBoxContainer) -> void:
+func _daily_bonus_claim(list: MissionList) -> void:
 	if Save.claim_daily_bonus():
-		UI.toast("보너스를 받았습니다!", UI.GOLD)
-	refresh_top_bar()
-	_fill_daily(list)
+		list.show_receipt("보너스를 받았습니다!")
+	list.refresh_requested.emit()
 
 
-func _daily_bonus_ad(list: VBoxContainer) -> void:
+func _daily_bonus_ad(list: MissionList) -> void:
 	if not await Ads.show_rewarded("mission_bonus"):
 		return
-	if Save.claim_daily_bonus_ad():
-		UI.toast("보너스 추가 보상을 받았습니다!", UI.GOLD)
-	refresh_top_bar()
-	_fill_daily(list)
+	var granted := Save.claim_daily_bonus_ad()
+	if is_instance_valid(list):
+		if granted:
+			list.show_receipt("보너스 추가 보상 수령 완료")
+		list.refresh_requested.emit()
 
 
-func _fill_achievements(list: VBoxContainer) -> void:
-	_clear_box(list)
-	# 받을 수 있는 것을 위로
-	var order := Missions.ACHIEVEMENTS.duplicate()
-	order.sort_custom(func(a, b): return Missions.achievement_ready(Save.user, a) and not Missions.achievement_ready(Save.user, b))
-	for a: Dictionary in order:
-		var ach: Dictionary = a
-		var tier := Missions.next_tier(Save.user, ach)
+func _fill_achievements(list: MissionList) -> void:
+	for ach: Dictionary in Missions.ACHIEVEMENTS:
 		var claimed := Missions.claimed_tiers(Save.user, ach)
 		var stage := "%s  (%d/%d단계)" % [ach.name, claimed, ach.tiers.size()]
 		var value := Missions.stat_value(Save.user, ach.stat)
-		if tier.is_empty():
-			var last: Array = ach.tiers[ach.tiers.size() - 1]
-			var last_i: int = int(ach.tiers.size()) - 1
-			var show_last_ad: bool = not Save.achievement_ad_done(ach, last_i)
-			list.add_child(_mission_card(ach.desc % last[0], stage, int(last[0]), int(last[0]), int(last[1]) / 2, 0, "claimed",
-					Callable(), show_last_ad, _ach_ad.bind(ach, last_i, int(last[1]), list)))
-			continue
+		var tier := Missions.next_tier(Save.user, ach)
 		var state := "ready" if Missions.achievement_ready(Save.user, ach) else "progress"
-		var claimed_n: int = Missions.claimed_tiers(Save.user, ach)
-		var prev_tier: int = claimed_n - 1
-		var show_ach_ad: bool = false
-		var last_gold: int = 0
-		# 진행 중 카드에는 +50% 숨김. 직전 단계 받기 직후(다음 단계 ready) 또는 전부 완료일 때만
-		if claimed_n > 0 and state != "progress":
-			show_ach_ad = not Save.achievement_ad_done(ach, prev_tier)
-			last_gold = int(ach.tiers[prev_tier][1])
-		list.add_child(_mission_card(ach.desc % tier[0], stage, value, int(tier[0]), int(tier[1]), 0, state,
-				_ach_claim.bind(ach, list), show_ach_ad, _ach_ad.bind(ach, prev_tier, last_gold, list)))
+		if tier.is_empty():
+			tier = ach.tiers.back()
+			state = "claimed"
+		# 일괄 수령으로 넘어간 단계도 추가 보상은 각각 선택할 수 있다.
+		var ad_index := claimed - 1
+		while ad_index >= 0 and Save.achievement_ad_done(ach, ad_index):
+			ad_index -= 1
+		var ad_action := _ach_ad.bind(ach, ad_index, list) if ad_index >= 0 else Callable()
+		list.add_reward(_mission_card(ach.desc % tier[0], stage, value, int(tier[0]), int(tier[1]), 0, state,
+				_ach_claim.bind(ach, list), ad_index >= 0, ad_action, ad_index + 1), state)
 
 
-func _ach_claim(ach: Dictionary, list: VBoxContainer) -> void:
+func _ach_claim(ach: Dictionary, list: MissionList) -> void:
 	if Save.claim_achievement(ach):
-		UI.toast("업적 달성! %s" % ach.name, UI.GOLD)
-	refresh_top_bar()
-	_fill_achievements(list)
+		list.show_receipt("업적 달성! %s" % ach.name)
+	list.refresh_requested.emit()
 
 
-func _ach_ad(ach: Dictionary, tier_index: int, gold_amount: int, list: VBoxContainer) -> void:
-	if tier_index < 0 or Save.achievement_ad_done(ach, tier_index):
-		_fill_achievements(list)
+func _ach_ad(ach: Dictionary, tier_index: int, list: MissionList) -> void:
+	if Save.achievement_ad_done(ach, tier_index):
 		return
 	if not await Ads.show_rewarded("mission_bonus"):
 		return
-	if Save.claim_achievement_ad_bonus(ach, tier_index, gold_amount):
-		UI.toast("업적 추가 보상을 받았습니다!", UI.GOLD)
-	refresh_top_bar()
-	_fill_achievements(list)
+	var granted := Save.claim_achievement_ad_bonus(ach, tier_index, int(ach.tiers[tier_index][1]))
+	if is_instance_valid(list):
+		if granted:
+			list.show_receipt("업적 추가 보상 수령 완료")
+		list.refresh_requested.emit()
 
 
 ## 미션 한 줄: 제목, 진행 막대, 보상, 받기 버튼. state = progress / ready / claimed
 ## ad_ready 이면 받기 완료 뒤에만 광고 추가 보상 버튼 표시
-func _mission_card(title: String, sub: String, value: int, goal: int, gold: int, time: int, state: String, on_claim: Callable, ad_ready := false, on_ad: Callable = Callable()) -> Control:
+func _mission_card(title: String, sub: String, value: int, goal: int, gold: int, time: int, state: String, on_claim: Callable, ad_ready: bool, on_ad: Callable, ad_tier := 0) -> Control:
 	var ready := state == "ready"
 	var card := UI.panel(UI.CARD if state != "claimed" else Color(UI.CARD, 0.5), 16, 16)
+	if ready:
+		var style := UI.card_box(UI.CARD, 16, 16)
+		style.border_color = UI.SUCCESS
+		card.add_theme_stylebox_override("panel", style)
 	var row := UI.hbox(14)
 	card.add_child(row)
 	var v := UI.vbox(6)
@@ -607,15 +669,15 @@ func _mission_card(title: String, sub: String, value: int, goal: int, gold: int,
 	v.add_child(info)
 	var col := UI.vbox(6)
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	# 기본 보상 버튼. 광고 +50% 는 진행 중엔 절대 안 띄운다 (받기 완료/직후만)
 	if ready and on_claim.is_valid():
 		var b := UI.button("받기", UI.SUCCESS, on_claim, 24)
 		b.custom_minimum_size = Vector2(120, 64)
 		col.add_child(b)
 	elif state == "claimed":
 		col.add_child(UI.label("수령 완료", 22, UI.SUCCESS))
-	var can_show_ad := ad_ready and state != "progress" and on_ad.is_valid()
-	if can_show_ad:
+	if ad_ready and on_ad.is_valid():
+		if ad_tier > 0:
+			col.add_child(UI.label("%d단계 추가" % ad_tier, 19, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 		var ad_b := UI.button("광고 +50%", UI.GOLD, on_ad, 20)
 		ad_b.custom_minimum_size = Vector2(120, 52)
 		col.add_child(ad_b)
