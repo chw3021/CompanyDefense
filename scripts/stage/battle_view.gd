@@ -9,13 +9,14 @@ const FRAME := 128
 const EFFECT_FPS := 20.0
 const EFFECT_MAX_FRAMES := 25
 
-# 층별 카펫, 이동 통로, 책상, 유리 파티션의 색상
+# 층별 카펫, 이동 통로, 통로 테두리의 색상
 const FLOORS := [
-	["90b8cf", "e0f6ff", "f1d1a6", "51b8d7"],
-	["75b4a8", "dcf9e7", "f1cf99", "39b3a0"],
-	["ba8a73", "ffe1b4", "c98e66", "ffaf62"],
-	["303d66", "6874ae", "53648f", "9b99fa"],
+	["90b8cf", "e0f6ff", "51b8d7"],
+	["75b4a8", "dcf9e7", "39b3a0"],
+	["ba8a73", "ffe1b4", "ffaf62"],
+	["303d66", "6874ae", "9b99fa"],
 ]
+const BOOST_ICON := preload("res://assets/ui/boost.svg")
 const FLOW := Color(0.14, 0.29, 0.45, 0.38)
 
 var battle: Battle
@@ -52,7 +53,8 @@ var _dragging := false
 var _drag_pos := Vector2.ZERO
 var _press_pos := Vector2.ZERO
 var _hover_target: Tower
-var _hover_desk := Vector2i(-1, -1)  # 영웅+ 이동/교체 후보 책상
+var _hover_desk := Vector2i(-1, -1)  # 이동/교체 후보 자리
+var _drag_occupied := {}
 
 
 func setup(p_battle: Battle) -> void:
@@ -209,8 +211,7 @@ func _draw() -> void:
 	var palette: Array = FLOORS[battle.stage_id - 1]
 	var floor_a := Color(palette[0])
 	var lane := Color(palette[1])
-	var oak := Color(palette[2])
-	var trim_color := Color(palette[3])
+	var trim_color := Color(palette[2])
 	var floor_b := floor_a.darkened(0.06)
 	for row in 10:
 		for col in 10:
@@ -229,23 +230,14 @@ func _draw() -> void:
 		var up := 0.0 if _path_cells.has(cell + Vector2i.UP) else trim
 		var down := 0.0 if _path_cells.has(cell + Vector2i.DOWN) else trim
 		draw_rect(Rect2(r.position.x + left, r.position.y + up, c - left - right, c - up - down), lane)
-	# 정적 레이어에 파티션, 모니터와 키보드, 의자를 한 번만 그린다.
+	# 빈자리는 바닥에 살짝 들어간 홈으로만 표시한다. 직원의 불투명한 발판이 홈을 덮는다.
 	for cell: Vector2i in battle.desk_cells:
 		var at := battle.cell_center(cell)
-		var desk := Rect2(at - Vector2(32, 29), Vector2(64, 49))
-		_rounded(desk.grow(1), floor_a.darkened(0.36), 7)
-		_rounded(desk, oak.darkened(0.24), 6)
-		_rounded(Rect2(desk.position, Vector2(64, 44)), oak, 6)
-		_rounded(Rect2(at + Vector2(-26, -27), Vector2(52, 4)), oak.lightened(0.38), 2)
-		var screen := Rect2(at + Vector2(-15, -23), Vector2(30, 17))
-		_rounded(screen, floor_a.darkened(0.28), 4)
-		_rounded(screen.grow(-3), lane.darkened(0.08), 2)
-		_rounded(Rect2(at + Vector2(-13, -2), Vector2(26, 6)), oak.lightened(0.55), 3)
-		_rounded(Rect2(at + Vector2(-16, 11), Vector2(32, 19)), floor_a.darkened(0.35), 8)
-		_rounded(Rect2(at + Vector2(-14, 12), Vector2(28, 13)), trim_color, 6)
-		if (cell.x * 3 + cell.y) % 5 == 0:
-			_disc(at + Vector2(23, -12), 6, Color("ffffff"))
-			_disc(at + Vector2(23, -12), 4, Color("996a4b"))
+		var slot := Rect2(at - Vector2.ONE * c * 0.40, Vector2.ONE * c * 0.80)
+		_rounded(Rect2(slot.position + Vector2(0, 2), slot.size), floor_a.lightened(0.14), 10)
+		_rounded(slot, floor_a.darkened(0.26), 10)
+		_rounded(Rect2(slot.position + Vector2(2, 4), slot.size - Vector2(4, 6)), floor_a.darkened(0.12), 8)
+		_disc(at, c * 0.055, floor_a.lightened(0.22))
 	# 보스방: 붉은 카펫을 깐 회의실
 	if battle.has_boss_room:
 		var room := Rect2(battle.boss_cells[0].x * c, battle.boss_cells[0].y * c, 0, 0)
@@ -276,7 +268,9 @@ func _draw_dynamic() -> void:
 	any_awaken_ready()
 	_draw_flow()
 	_draw_boss_preview()
-	if battle.selected:
+	if _dragging and _press_tower:
+		_draw_range(_press_tower)
+	elif battle.selected:
 		_draw_range(battle.selected)
 	for t: Tower in battle.towers:
 		_draw_tower(t)
@@ -348,23 +342,29 @@ func _draw_marker(at: Vector2, color: Color, text: String) -> void:
 func _draw_merge_targets(src: Tower) -> void:
 	var c := battle.cell
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 120.0)
+	var moving := _dragging and src.can_reposition()
+	_drag_occupied.clear()
 	for t: Tower in battle.towers:
+		if moving:
+			_drag_occupied[t.cell] = true
 		if src.can_merge_with(t):
 			var r := Rect2(t.cell.x * c, t.cell.y * c, c, c).grow(-1)
 			_outline(r, Color(UI.GOLD, 0.6 + 0.4 * pulse), 12, 5)
-	# 이동 가능하면 빈 책상(청록) / 교환 대상 책상(보라) 표시
-	if _dragging and src.can_reposition():
-		for cell: Vector2i in battle.desk_cells:
-			var occ := battle.tower_at_cell(cell)
-			if occ == src:
-				continue
-			var r := Rect2(cell.x * c, cell.y * c, c, c).grow(-4)
-			if occ == null:
-				_outline(r, Color(Color("5ad0c8"), 0.35 + 0.35 * pulse), 10, 2)
-				_rounded(r, Color(Color("5ad0c8"), 0.08 + 0.06 * pulse), 8)
-			elif not src.can_merge_with(occ):
-				_outline(r, Color(Color("c89bff"), 0.4 + 0.35 * pulse), 10, 2)
-				_rounded(r, Color(Color("c89bff"), 0.08 + 0.06 * pulse), 8)
+		elif moving and t != src:
+			var swap := Rect2(Vector2(t.cell) * c, Vector2.ONE * c).grow(-2)
+			_outline(swap, Color(Color("c89bff"), 0.75 + 0.25 * pulse), 11, 4)
+	if not moving:
+		return
+	# 드래그 중에만 빈자리에 +를 표시한다. 칸마다 직원 전체를 다시 찾지 않는다.
+	var mint := Color(Color("99ffde"), 0.80 + 0.20 * pulse)
+	for cell: Vector2i in battle.desk_cells:
+		if _drag_occupied.has(cell):
+			continue
+		var at := battle.cell_center(cell)
+		var slot := Rect2(at - Vector2.ONE * c * 0.40, Vector2.ONE * c * 0.80)
+		_outline(slot, mint, 10, 3)
+		ci.draw_rect(Rect2(at - Vector2(10, 2), Vector2(20, 4)), mint)
+		ci.draw_rect(Rect2(at - Vector2(2, 10), Vector2(4, 20)), mint)
 
 
 func _draw_range(t: Tower) -> void:
@@ -380,11 +380,11 @@ func _draw_tower(t: Tower) -> void:
 	var sprite := tex(GameData.asset(t.data.towerSpritePath))
 	var team_color: Color = GameData.TEAM_COLORS[t.team]
 	var grade_color := GameData.tower_color(t.data)
-	# 부서 = 책상 색, 등급 = 발판 테두리 색과 아래 별 개수 (두 가지 색이 섞이지 않게 역할을 나눈다)
-	var m := c * 0.1
-	var top := Rect2(base.x + m, base.y + m, c - m * 2, c - m * 2 - c * 0.08)
-	_rounded(top, Color(team_color, 0.6), 10)
 	var alpha := 0.35 if (_dragging and _press_tower == t) else 1.0
+	# 부서색 받침은 칸에 고정하고 등급 고리와 별은 직원의 동작을 따라간다.
+	var seat := Rect2(base, Vector2.ONE * c).grow(-c * 0.055)
+	_rounded(seat, Color(team_color.darkened(0.50), alpha), 11)
+	_rounded(Rect2(seat.position + Vector2(2, 2), seat.size - Vector2(4, 8)), Color(team_color.lightened(0.28), alpha), 9)
 	var shade := 0.55 if t.stun_left > 0 else 1.0  # 통화 중이면 어둡게
 	var progress := t.attack_progress()
 	var lunge := _lunge(t)
@@ -444,8 +444,11 @@ func _draw_tower_hud(t: Tower) -> void:
 	var stars := _star_strip(t.grade)
 	var strip_size := stars.get_size() * (star_r / 15.0)
 	ci.draw_texture_rect(stars, Rect2(row - strip_size * 0.5, strip_size), false, Color(grade_color.lightened(0.15), alpha))
-	if battle.selected == t:
+	if battle.selected == t or (_dragging and _press_tower == t):
 		_outline(Rect2(base, Vector2(c, c)).grow(-2), UI.TEXT, 12, 3)
+	# 성과 압박은 쿨타임 감소가 실제로 적용된 직원의 현재 칸에만 표시한다.
+	if t.cooldown_reduction > 0.0 and _fx_quality != Save.FX_OFF:
+		ci.draw_texture_rect(BOOST_ICON, Rect2(base + Vector2(1, 1), Vector2.ONE * c * 0.34), false, Color(1, 1, 1, alpha))
 	# 신화 각성 가능하면 머리 위 ! 표시
 	if not battle.finished and _awaken_ready.has(t):
 		var pulse := 0.55 + 0.45 * sin(Time.get_ticks_msec() / 200.0 + t.cell.x)
@@ -1193,15 +1196,6 @@ func _on_skill_cast(t: Tower) -> void:
 			_add_fx("zone", at, 0.6, sk.range_px, Color(0.6, 0.6, 1))
 			for e: Enemy in _enemies_near(at, sk.range_px):
 				_add_fx("text", e.pos + Vector2(0, -e.size * 0.6), maxf(0.8, sk.duration), 20, Color(0.75, 0.85, 1), Vector2(c * 0.2, -c * 0.4), 0, 0, "Zzz")
-		"hr5_1":  # 성과 압박: 가장 강한 직원에게 금빛 기운
-			var strongest: Tower = null
-			for ally: Tower in battle.towers:
-				if strongest == null or ally.physical + ally.magic > strongest.physical + strongest.magic:
-					strongest = ally
-			if strongest:
-				for i in 10:
-					_add_fx("ray", strongest.center(), 0.6, c * 1.2, UI.GOLD, Vector2.ZERO, i * TAU / 10)
-				_add_fx("text", strongest.center() + Vector2(0, c * 0.1), 0.9, 24, UI.GOLD, Vector2(0, -c * 0.4), 0, 0, "성과!!")
 		"hr5_2":  # 복지 캠페인: 모든 직원에게서 하트가 피어난다
 			_add_fx("flash", Vector2.ZERO, 0.5, 0, Color(1, 0.5, 0.7, 0.15))
 			for ally: Tower in battle.towers:
@@ -1554,7 +1548,7 @@ func handle_input(event: InputEvent) -> void:
 				var dest := battle.cell_at(local)
 				var other := battle.tower_at_cell(dest)
 				if _press_tower.can_merge_with(other):
-					battle.merge(_press_tower, other)
+					battle.merge(_press_tower, other, false)
 				elif dest in battle.desk_cells and _press_tower.can_reposition() \
 						and (other == null or other != _press_tower):
 					battle.reposition(_press_tower, dest)
@@ -1570,7 +1564,9 @@ func handle_input(event: InputEvent) -> void:
 		# 모바일에서 탭과 드래그를 구분하려고 임계값을 조금 크게 둔다
 		if not _dragging and local.distance_to(_press_pos) > battle.cell * 0.32:
 			_dragging = true
-			battle.select(_press_tower)
+			# 드래그는 사거리만 표시한다. 퇴사와 자동 승진이 같은 위치에서 바뀌지 않게 한다.
+			if battle.selected != null:
+				battle.select(null)
 		if _dragging:
 			var dest := battle.cell_at(local)
 			var other := battle.tower_at_cell(dest)
@@ -1583,4 +1579,4 @@ func handle_input(event: InputEvent) -> void:
 ## 자동 테스트용: 직원을 끌어다 다른 직원 위에 놓은 것과 같다
 func simulate_drag(from: Tower, to: Tower) -> void:
 	if from.can_merge_with(to):
-		battle.merge(from, to)
+		battle.merge(from, to, false)

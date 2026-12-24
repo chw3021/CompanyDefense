@@ -735,7 +735,8 @@ func reposition(t: Tower, dest: Vector2i) -> bool:
 		t.reposition_cd = cd
 		floating.emit("이동!", t.center() + Vector2(0, -cell * 0.5), UI.GOLD)
 		tower_placed.emit(t, false)
-	select(t)
+	if selected != null:
+		select(null)
 	hud_changed.emit()
 	return true
 

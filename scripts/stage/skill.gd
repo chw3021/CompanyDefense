@@ -160,7 +160,6 @@ func _apply(t: Tower) -> bool:
 			strongest.buff_attack(mult, duration)
 			strongest.buff_speed(mult, duration)
 			strongest.buff_cooldown(mult, duration)
-			_ally_effect(strongest, 0.6)
 			return true
 		"hr5_2":  # 복지 캠페인: 모든 직원 강화
 			for ally: Tower in battle.towers:

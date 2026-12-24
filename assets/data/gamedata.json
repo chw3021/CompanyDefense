@@ -403,9 +403,9 @@
     "hr5_1": {
       "skillId": "hr5_1",
       "skillName": "성과 압박",
-      "skillDescription": "가장 강한 아군 타워의 공격력, 공격 속도를 5초 동안 50% 올리고 스킬 쿨타임을 줄입니다.",
+      "skillDescription": "가장 강한 직원의 공격력과 공격 속도를 5초 동안 50% 올리고 스킬 쿨타임을 줄입니다. 강화된 직원에게 번개 표시가 뜹니다.",
       "skillImagePath": "skills/hr/hr5_1.svg",
-      "summoneeImagePath": "summons/hr/hr5_1e.png",
+      "summoneeImagePath": "",
       "mult": 0.5,
       "duration": 5,
       "cooldown": 12,
