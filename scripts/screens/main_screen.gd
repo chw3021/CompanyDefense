@@ -486,9 +486,9 @@ func open_missions() -> void:
 		var time := int(Save.user.time)
 		var count := Save.claim_all_mission_rewards(list.daily)
 		if count > 0:
-			var summary := "%d건 수령  ·  골드 +%d" % [count, Save.gold() - gold]
+			var summary := "%d건 수령 / 골드 +%d" % [count, Save.gold() - gold]
 			if Save.user.time > time:
-				summary += "  ·  시간 +%d" % (Save.user.time - time)
+				summary += " / 시간 +%d" % (Save.user.time - time)
 			list.show_receipt(summary)
 		list.refresh_requested.emit(), 28)
 	for b in [close, claim_all]:
