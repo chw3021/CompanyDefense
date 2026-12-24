@@ -49,6 +49,7 @@ func run(dev) -> void:
 	stage = get_tree().current_scene
 	b = stage.battle
 	assert(b.paused and b.round_left == left and b.wave_index == 6)
+	assert(stage._pause_button.icon == UI.play_icon())
 	assert(b.coins == coins and b.relics == 2 and b.team_level.hr == 3)
 	assert(b.rng.state == state and b._pending.size() == pending and b.coin_mult == 2)
 	assert(b.session.hires == 1 and b.selected == b.towers[0])
@@ -63,7 +64,9 @@ func run(dev) -> void:
 	b._run_tasks(0.5)
 	assert(b._tasks.is_empty() and e.pdef == 20 and t.attack_buff == 0)
 	stage._resume_setup()
+	assert(stage._pause_button.icon == UI.symbol("pause"))
 	b._begin_rest("정비")
+	assert(stage._pause_button.icon == UI.play_icon())
 	stage._buy_rest_coin()
 	stage._background()
 	var data := EndlessRun.read()
@@ -74,9 +77,11 @@ func run(dev) -> void:
 	stage = get_tree().current_scene
 	b = stage.battle
 	assert(b.resting and not b.paused and not b.buy_rest_coin_bonus())
-	stage._resume_setup()
+	assert(stage._pause_button.icon == UI.play_icon())
+	await dev.tap(stage._pause_button.get_global_rect().get_center())
 	await dev.frames(2)
 	assert(not b.setup_frozen() and b.round_left > 0)
+	assert(stage._pause_button.icon == UI.symbol("pause"))
 	b._offer_or_end_defeat()
 	assert(EndlessRun.read().revive_pending)
 	b.decline_revive()

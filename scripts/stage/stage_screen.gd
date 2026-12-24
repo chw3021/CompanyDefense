@@ -15,6 +15,7 @@ var view: BattleView
 var _life_label: Label
 var _coin_label: Label
 var _wave_label: Label
+var _pause_button: Button
 var _speed_button: Button
 var _fx_button: Button
 var _mute_button: Button
@@ -339,13 +340,12 @@ func _build_hud() -> Control:
 	_wave_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(_wave_label)
 
-	var pause := UI.button("", UI.CARD, _toggle_pause, 20)
-	UI.decorate(pause, "pause", 36)
-	pause.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pause.tooltip_text = "일시정지 / 계속하기"
-	pause.custom_minimum_size = Vector2(76, 76)
-	UI.recolor_compact(pause, UI.CARD_HI, 4)
-	row.add_child(pause)
+	_pause_button = UI.button("", UI.CARD_HI, _toggle_pause, 20)
+	_pause_button.expand_icon = true
+	_pause_button.add_theme_constant_override("icon_max_width", 36)
+	_pause_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_button.custom_minimum_size = Vector2(76, 76)
+	row.add_child(_pause_button)
 	_speed_button = UI.button("", UI.CARD_HI, _toggle_speed, 26)
 	_speed_button.custom_minimum_size = Vector2(76, 76)
 	UI.recolor_compact(_speed_button, UI.CARD_HI, 4)
@@ -892,7 +892,7 @@ func _open_help() -> void:
 	section.call("자리 이동 / 정비")
 	line.call("직원을 끌면 빈자리에 +가 표시됩니다. 보라색 테두리는 자리 교환, 금색 테두리는 승진 대상입니다. 손을 떼면 선택이 해제됩니다.", UI.TEXT)
 	line.call("이동 쿨타임은 끌어서 옮긴 직원에게만 적용됩니다.\n4성 이하 %d웨이브 / 전설(5성) 이상 %d웨이브." % [Battle.MOVE_COOLDOWN_LOW, Battle.MOVE_COOLDOWN], UI.MUTED)
-	line.call("일시정지(II)와 정비 시간에는 전투만 멈추고 고용/승진/이동이 가능합니다. 정비/일시정지는 상단 II 또는 '계속하기'로 이어갑니다.\n무한 야근에서 자동 정비를 켜면 %d라운드마다, 그리고 보스 라운드 직전에 정비가 열립니다. 입장 전이나 전투 설정에서 끌 수 있습니다." % Battle.REST_EVERY, UI.MUTED)
+	line.call("일시정지와 정비 시간에는 전투만 멈추고 고용/승진/이동이 가능합니다. 상단 재생 버튼이나 하단 '계속하기'를 누르면 전투가 재개됩니다.\n무한 야근에서 자동 정비를 켜면 %d라운드마다, 그리고 보스 라운드 직전에 정비가 열립니다. 입장 전이나 전투 설정에서 끌 수 있습니다." % Battle.REST_EVERY, UI.MUTED)
 	line.call("선호 배치: 아래 '설정'에서 슬롯을 고르고, 원하는 책상에 직원을 앉힌 뒤 '지금 배치 저장'. 이후 고용 시 저장한 빈자리부터 채웁니다.", UI.TEXT)
 	line.call("야근은 %d라운드마다 랜덤 이벤트(수당 2배, 전력 질주, 고용 불가, 업무 폭주)가 납니다." % Battle.EVENT_EVERY, UI.MUTED)
 
@@ -1303,7 +1303,6 @@ func _toggle_mute() -> void:
 func _toggle_pause() -> void:
 	if battle.finished or battle.revive_pending:
 		return
-	# 정비 중 II: 정비 종료. 일시정지 중 II: 재개
 	if battle.resting:
 		battle.end_rest()
 		return
@@ -1362,6 +1361,11 @@ func _refresh_setup_bar() -> void:
 	if _setup_bar == null:
 		return
 	var frozen := battle.setup_frozen() and not battle.finished
+	var icon := UI.play_icon() if frozen else preload("res://assets/ui/pause.svg")
+	if _pause_button.icon != icon:
+		_pause_button.icon = icon
+		_pause_button.tooltip_text = "계속하기" if frozen else "일시정지"
+		UI.recolor_compact(_pause_button, UI.SUCCESS if frozen else UI.CARD_HI, 4)
 	_setup_bar.visible = frozen
 	_status.visible = not frozen
 	if not frozen:
