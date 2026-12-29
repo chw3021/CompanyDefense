@@ -140,6 +140,7 @@ func recolor_compact(b: Button, color: Color, margin := 8) -> void:
 
 func _build_theme() -> Theme:
 	var t := Theme.new()
+	t.default_font = preload("res://fonts/game_font.tres")
 	t.default_font_size = 30
 
 	t.set_color("font_color", "Label", TEXT)
@@ -665,6 +666,8 @@ func _click_feedback(b: Control) -> void:
 
 func toast(text: String, color := TEXT, duration := 1.3) -> void:
 	var p := panel(Color(0.05, 0.06, 0.08, 0.92), 24, 16)
+	# 별도 CanvasLayer에 붙어 있어 루트의 글꼴을 상속받지 않는다.
+	p.theme = theme
 	p.clip_contents = true
 	var l := wrap_label(text, 26, color, HORIZONTAL_ALIGNMENT_CENTER)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE

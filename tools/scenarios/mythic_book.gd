@@ -46,6 +46,11 @@ func run(driver) -> void:
 		var base := b._place(m.base, pos)
 		b._place(m.recipe[0], Vector2i(7, 3))
 		b._place(m.recipe[1], Vector2i(3, 7))
+		if id == "tower_hr6_2":
+			b.select(base)
+			assert(b.can_awaken(base) and "board" in b.cooperation.for_employee(base))
+			assert(b.cooperation.links.get(base, {}).is_empty())
+			await _shot("welfare")
 		if i == 0:
 			b._place("tower_hr4", Vector2i(6, 7))
 			b.select(base)
@@ -56,6 +61,7 @@ func run(driver) -> void:
 			assert(dev.press("닫기"))
 			await dev.wait(0.25)
 		b.awaken(base)
+		assert(b.selected.id == id and "board" not in b.cooperation.for_employee(b.selected))
 		assert(Save.user.mythic_book[id].count == 1)
 		var enemy := Enemy.new("printer", 321, b)
 		enemy.damage(5000, 0, id)

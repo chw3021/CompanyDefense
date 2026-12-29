@@ -40,7 +40,7 @@ func show_rewarded(placement: String) -> bool:
 		if not skip_cool:
 			Save.mark_reward_ad()
 		return true
-	UI.toast("광고 시청 중… (%s)" % _label(placement), UI.MUTED)
+	UI.toast("광고 시청 중 (%s)" % _label(placement), UI.MUTED)
 	await get_tree().create_timer(0.4).timeout
 	if not can_show_rewarded():
 		UI.toast("전투가 끝난 뒤에 광고를 볼 수 있습니다.", UI.WARN)

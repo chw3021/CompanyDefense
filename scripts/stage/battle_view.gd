@@ -85,7 +85,7 @@ func setup(p_battle: Battle) -> void:
 				point += step
 				_second_lane[point] = true
 	map_size = battle.cell * 10
-	_font = load("res://fonts/Jua-Regular.ttf")
+	_font = UI.theme.default_font
 	_enemy_tex = load("res://assets/enemy/printer.png")
 	_bolt_tex = load("res://assets/tower/projectile.png")
 	apply_effect_settings()
@@ -354,19 +354,21 @@ func _draw_dynamic() -> void:
 		_draw_drag()
 
 
-## 통로 위를 흐르는 작은 화살표로 적의 진행 방향을 보여 준다
+## 옆자리 협업만 표시한다. 각성이 가능한 직원은 재료와 혼동하지 않도록 테두리만 표시한다.
 func _draw_cooperation(t: Tower) -> void:
 	var partners: Dictionary = battle.cooperation.links.get(t, {})
+	var color := Color("55ffcc")
 	for id in partners:
-		var color := UI.GOLD if id == "board" else Color("55ffcc")
 		for other: Tower in partners[id]:
-			var edge := t.center().direction_to(other.center()) * battle.cell * 0.29
-			ci.draw_line(t.center() + edge, other.center() - edge, Color(UI.BG, 0.88), 10)
-			ci.draw_line(t.center() + edge, other.center() - edge, color, 5)
-			_disc(other.center() - edge, 5, color)
+			if not _awaken_ready.has(t):
+				var edge := t.center().direction_to(other.center()) * battle.cell * 0.29
+				ci.draw_line(t.center() + edge, other.center() - edge, Color(UI.BG, 0.88), 10)
+				ci.draw_line(t.center() + edge, other.center() - edge, color, 5)
+				_disc(other.center() - edge, 5, color)
 			_outline(Rect2(other.center() - Vector2.ONE * battle.cell * 0.5, Vector2.ONE * battle.cell).grow(-3), color, 12, 4)
 
 
+## 통로 위를 흐르는 작은 화살표로 적의 진행 방향을 보여 준다
 func _draw_flow() -> void:
 	for path in battle.routes:
 		_draw_route(path)

@@ -61,6 +61,7 @@ jobs:
         run: |
           mkdir -p build/web
           ~/godot/godot --headless --path . --import
+          ~/godot/godot --headless --path . --script res://tools/check_glyphs.gd
           ~/godot/godot --headless --path . --export-release "Web" build/web/index.html
           test -f build/web/index.html
           # Godot 웹 오디오(Stream/Sample) 묵음 우회: HTML5 Audio 용 BGM 복사

@@ -263,6 +263,26 @@ func can_start_wave() -> bool:
 	return not finished and not wave_running and has_wave(wave_index)
 
 
+func can_skip_round() -> bool:
+	return endless and loop and wave_running and round_left > 0.0 \
+			and not (finished or revive_pending or setup_frozen()) \
+			and _pending.is_empty() and enemies.is_empty()
+
+
+## 빈 라운드의 남은 시간만 한 번에 진행한다. 다음 적이 이 시간만큼 이동하지 않도록
+## 시간제 효과를 먼저 처리하고, 수당과 정비는 자연 종료와 같은 경로를 사용한다.
+func skip_round() -> bool:
+	if not can_skip_round():
+		return false
+	var remaining := round_left
+	round_left = 0.0
+	_time += remaining
+	_run_tasks(remaining)
+	_update_staff_and_effects(remaining, true)
+	_next_round()
+	return true
+
+
 func next_wave_has_boss() -> bool:
 	return has_wave(wave_index) and wave_has_boss(wave_index)
 
@@ -350,6 +370,10 @@ func _advance_step(dt: float) -> void:
 		if revive_pending or finished:
 			return
 	_update_blocking()
+	_update_staff_and_effects(dt, running)
+
+
+func _update_staff_and_effects(dt: float, running: bool) -> void:
 	for t: Tower in towers.duplicate():
 		t.update(dt)
 	_update_projectiles(dt)

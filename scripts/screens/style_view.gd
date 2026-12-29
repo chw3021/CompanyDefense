@@ -148,7 +148,7 @@ func _refresh(preview_id := "") -> void:
 		if not lock.is_empty():
 			UI.decorate(option, "lock", 28)
 		_options.add_child(option)
-	var hint := "보유한 별 %d / 24   ·   신화 %d / 9명" % [Save.total_stars(), Save.user.mythic_book.size()]
+	var hint := "보유한 별 %d / 24      등록한 신화 %d / 9명" % [Save.total_stars(), Save.user.mythic_book.size()]
 	if reason:
 		hint += "\n%s 달성 시 사용할 수 있습니다." % reason
 	elif _section == 1:

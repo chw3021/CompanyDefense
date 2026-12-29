@@ -589,10 +589,14 @@ func _refresh_orders() -> void:
 
 
 func _on_wave_pressed() -> void:
+	if _leaving or battle.finished or battle.revive_pending or get_tree().has_group("ui_modal"):
+		return
 	if battle.resting:
 		battle.end_rest()
 	elif battle.paused:
 		_resume_setup()
+	elif battle.wave_running:
+		battle.skip_round()
 	else:
 		battle.start_wave()
 
@@ -1073,7 +1077,7 @@ func _open_help() -> void:
 		var order: Dictionary = Battle.Orders.DEFS[id]
 		line.call("%s  /  대기 %d초\n%s" % [order.name, order.cooldown, order.desc], UI.TEXT)
 	section.call("협업과 신화 목표")
-	line.call("협업 버튼에서 조합 조건과 현재 효과를 확인하세요. 협업 중인 직원을 선택하면 함께 일하는 직원이 선으로 연결됩니다. 같은 협업 효과는 중복되지 않습니다.", UI.TEXT)
+	line.call("협업 버튼에서 조합 조건과 현재 효과를 확인하세요. 옆자리 협업은 청록색으로 표시하며 경영진 회의는 자리와 관계없이 적용됩니다. 같은 효과는 중복되지 않습니다.", UI.TEXT)
 	line.call("직원 탭의 신화 인사기록부에서 목표를 정하면 전투 중 각성에 필요한 직원에게 금색 표시가 붙습니다.", UI.MUTED)
 	section.call("팀 레벨업 (인사 / 개발 / 영업)")
 	line.call("아래 팀 버튼을 누르면 그 팀 직원 모두의 물리/마법 공격력이 레벨당 10%씩 오릅니다.\n비용은 50 x 현재 레벨 코인이고, 이번 스테이지에서만 유지됩니다.", UI.MUTED)
@@ -1102,6 +1106,7 @@ func _open_help() -> void:
 		line.call("선호 배치 설정에서 슬롯을 고르고 원하는 책상에 직원을 앉힌 뒤 '지금 배치 저장'을 누르세요. 이후 고용 시 저장한 빈자리부터 채웁니다.", UI.TEXT)
 
 	if battle.endless:
+		line.call("이번 라운드에 나올 적을 모두 처치하면 오른쪽 아래 '다음 라운드'로 남은 시간을 건너뛸 수 있습니다. 보너스와 정비는 그대로 적용됩니다.", UI.TEXT)
 		line.call("야근은 %d라운드마다 랜덤 이벤트(수당 2배, 전력 질주, 고용 불가, 업무 폭주)가 납니다." % Battle.EVENT_EVERY, UI.MUTED)
 		section.call("사내 정책")
 		line.call("10라운드마다 세 가지 중 하나를 채택합니다. 효과는 이번 야근이 끝날 때까지 누적됩니다. 자동 정비를 꺼도 선택 기회는 쌓입니다.", UI.TEXT)
@@ -1229,11 +1234,14 @@ func _refresh_hud() -> void:
 	_fx_button.icon = UI.fx_icon()
 	_mute_button.text = ""
 	_mute_button.icon = UI.mute_icon(Save.audio_muted())
-	var can_start := battle.can_start_wave()
 	if battle.resting or battle.paused:
 		_wave_button.disabled = false
 		_wave_button.text = "계속하기"
+	elif battle.can_skip_round():
+		_wave_button.disabled = false
+		_wave_button.text = "다음 라운드"
 	else:
+		var can_start := battle.can_start_wave()
 		_wave_button.disabled = not can_start
 		var start_text := "야근 시작" if battle.loop else "웨이브 시작"
 		_wave_button.text = start_text if can_start else ("진행 중" if battle.wave_running else "종료")
@@ -1444,6 +1452,8 @@ func _refresh_tip() -> void:
 		_guide.text = "고용 대상을 고르고 직원을 고용하세요"
 	elif battle.can_start_wave():
 		_guide.text = "준비가 끝나면 아래의 %s 버튼을 누르세요" % start
+	elif battle.can_skip_round():
+		_guide.text = "모두 처치했습니다! 다음 라운드를 바로 시작할 수 있어요"
 	if _save_failed:
 		_guide.text = "이어하기 저장 불가 / 기기 저장 공간과 권한을 확인하세요"
 	_guide.add_theme_color_override("font_color", UI.WARN if _save_failed else UI.MUTED)

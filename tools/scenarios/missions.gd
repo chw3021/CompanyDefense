@@ -118,9 +118,19 @@ func run(p_dev) -> void:
 	await dev.wait(1.6)
 	await _shot("mis_03_claimed")
 	# 업적 두 단계의 광고 보상은 선택할 때만 한 단계씩 지급된다.
-	Save.user.ads_removed = true
 	assert(dev.press("광고 +50%"))
+	# 시스템 대체 글꼴이 없는 웹에서도 광고 안내 전체가 게임 글꼴로 표시되어야 한다.
+	var notice: Label = UI._toast_layer.get_child(-1).get_child(0)
+	assert(notice.text == "광고 시청 중 (미션 추가 보상)")
+	var font := notice.get_theme_font("font")
+	assert(font == UI.theme.default_font and font.has_char(0x2026) and font.has_char(0xD7A3))
+	for i in notice.text.length():
+		assert(font.has_char(notice.text.unicode_at(i)))
+	await dev.wait(0.2)
+	await _shot("mis_04_ad")
+	await dev.wait(0.4)
 	assert(Save.gold() == gold + 6200 + 500)
+	Save.user.ads_removed = true
 	assert(dev.press("광고 +50%"))
 	assert(Save.gold() == gold + 6200 + 500 + 150)
 	assert(dev.press("닫기"))

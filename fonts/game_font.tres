@@ -1,0 +1,8 @@
+[gd_resource type="FontVariation" format=3]
+
+[ext_resource type="FontFile" path="res://fonts/Jua-Regular.ttf" id="1_jua"]
+[ext_resource type="FontFile" path="res://fonts/Pretendard-SemiBold.otf" id="2_pretendard"]
+
+[resource]
+base_font = ExtResource("1_jua")
+fallbacks = Array[Font]([ExtResource("2_pretendard")])

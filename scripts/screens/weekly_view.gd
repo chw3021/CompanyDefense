@@ -18,7 +18,7 @@ static func open(parent: Node) -> void:
 	info.add_child(UI.wrap_label("이번 주 공통 조건   /   %d웨이브" % stage.waves.size(), 25, UI.SUCCESS))
 	info.add_child(UI.wrap_label("직원 Lv.%d   취미 Lv.%d   사무용품 Lv.%d\n시작 코인 %d   /   시드 %d" % [
 		Weekly.LEVEL, Weekly.HOBBY, Weekly.EQUIPMENT, Weekly.COINS, Weekly.run_seed(week)], 24, UI.TEXT))
-	info.add_child(UI.wrap_label("광고·법인카드·선호 배치 제외  /  신화 임시 해금\n일반 진행도, 미션, 인사기록부에는 반영되지 않습니다.", 21))
+	info.add_child(UI.wrap_label("광고, 법인카드, 선호 배치 제외  /  신화 임시 해금\n일반 진행도, 미션, 인사기록부에는 반영되지 않습니다.", 21))
 	v.add_child(card)
 	var row: Dictionary = Save.user.audit if Weekly.best(week) else {}
 	var best := Weekly.best(week)

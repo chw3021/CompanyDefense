@@ -19,7 +19,7 @@ async function cdStart(startGame) {
         const status = document.getElementById('status');
         const message = document.createElement('div');
         message.setAttribute('role', 'status');
-        message.textContent = '새 버전을 적용하고 있습니다…';
+        message.textContent = '새 버전을 적용하고 있습니다...';
         message.style.cssText = 'position:absolute;bottom:16%;background:#10203ef5;color:#ffcf56;' +
             'border:1px solid #5177a4;border-radius:18px;padding:10px 18px;font:bold 14px sans-serif';
         status.appendChild(message);

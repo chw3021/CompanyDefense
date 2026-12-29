@@ -7,13 +7,14 @@ const DEFS := {
 	"fair": {"name": "채용 박람회", "pair": ["tower_hr5_1", "tower_hr7"], "effect": "전체 고용 비용 10% 할인"},
 	"digital": {"name": "디지털 전환", "pair": ["tower_dv5_1", "tower_dv7"], "effect": "기본 공격의 마법 피해 25% 전파\n대상 주변 1.5칸 내 다른 적 최대 3명"},
 	"incentive": {"name": "인센티브 제도", "pair": ["tower_hr4", "tower_sl5_1"], "effect": "적을 처치할 때마다 코인 2개 추가"},
-	"board": {"name": "경영진 회의", "needs": "인사·개발·영업팀의 전설 직원 각 1명 이상 배치", "effect": "전 직원이 보스에게 주는 피해 +20%"},
+	"board": {"name": "경영진 회의", "needs": "세 부서의 전설 직원 각 1명 이상 배치 (거리 무관)", "effect": "전 직원이 보스에게 주는 피해 +20%"},
 }
 
 const DIRECTIONS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.UP]
 var active := {}
 var links := {}
 var boosts := {}
+var _board_members := {}
 
 
 func _link(id: String, a: Tower, b: Tower) -> void:
@@ -30,22 +31,19 @@ func _link(id: String, a: Tower, b: Tower) -> void:
 
 func refresh(staff: Array) -> void:
 	var desks := {}
-	var leaders := {}
+	var teams := {}
 	active.clear()
 	links.clear()
 	boosts.clear()
+	_board_members.clear()
 	for t: Tower in staff:
 		desks[t.cell] = t
 		if t.grade == GameData.MAX_GRADE and not GameData.SPECIALS.has(t.id):
-			if not leaders.has(t.team):
-				leaders[t.team] = []
-			leaders[t.team].append(t)
-	if leaders.size() == 3:
-		for team in leaders:
-			for t: Tower in leaders[team]:
-				for other in leaders:
-					if team != other:
-						_link("board", t, leaders[other][0])
+			teams[t.team] = true
+			_board_members[t] = true
+	# 경영진 회의는 거리에 관계없이 발동한다. 인접 배치를 나타내는 연결선에는 포함하지 않는다.
+	if teams.size() == GameData.TEAMS.size():
+		active["board"] = true
 	for t: Tower in staff:
 		if t.grade == 1:
 			_interns(desks, t)
@@ -94,7 +92,10 @@ func _project(desks: Dictionary, a: Tower, b: Tower) -> void:
 
 
 func for_employee(t: Tower) -> Array:
-	return links.get(t, {}).keys()
+	var ids: Array = links.get(t, {}).keys()
+	if active.has("board") and _board_members.has(t):
+		ids.append("board")
+	return ids
 
 
 func open(parent: Node, selected: Tower) -> Control:
