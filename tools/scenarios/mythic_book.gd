@@ -10,27 +10,32 @@ func _shot(label: String) -> void:
 
 
 func _check_promotion(stage, b: Battle) -> void:
-	var grade := Save.merge_auto_grade()
-	var team := Save.merge_auto_team()
-	Save.set_merge_auto_grade(3)
-	Save.set_merge_auto_team("hr")
+	var previous := Save.settings
+	Save.settings = ConfigFile.new()
+	assert(Save.merge_auto_grade() == 4 and Save.merge_auto_team() == "")
 	var locked := b._place("tower_dv4", b.desk_cells[0])
 	b.toggle_lock(locked)
 	b._place("tower_dv4", b.desk_cells[1])
 	b._place("tower_dv4", b.desk_cells[2])
 	stage._refresh_hud()
-	assert(b.merge_auto_pairs_count() == 0 and stage._merge_button.text == "4성 승진 1쌍")
-	assert(dev.press("4성 승진") and dev.press("취소"))
-	await dev.wait(0.3)
-	assert(b.towers.size() == 3)
-	assert(dev.press("신화표"))
-	await dev.wait(0.3)
-	assert(dev.press("4성 1쌍") and dev.press("승진하기"))
-	await dev.wait(0.3)
+	assert(stage._merge_button.text == "자동 승진 1")
+	await dev.frames(3)
+	await dev.tap(stage._merge_button.get_global_rect().get_center())
 	assert(b.towers.size() == 2 and locked in b.towers and b.towers.back().grade == 5)
-	assert(Save.merge_auto_grade() == 3 and Save.merge_auto_team() == "hr")
-	Save.set_merge_auto_grade(grade)
-	Save.set_merge_auto_team(team)
+	b._place("tower_dv4", b.desk_cells[3])
+	b._place("tower_dv4", b.desk_cells[4])
+	# 이전 기본값과 같은 1성도 직접 저장했다면 그대로 유지한다.
+	for grade in [1, 2, 3, 4]:
+		Save.set_merge_auto_grade(grade)
+		Save.set_merge_auto_team("hr" if grade == 4 else "")
+		Save.settings = ConfigFile.new()
+		assert(Save.settings.load(Save.SETTINGS_PATH) == OK)
+		assert(Save.merge_auto_grade() == grade)
+		assert(Save.merge_auto_team() == ("hr" if grade == 4 else ""))
+		stage._refresh_hud()
+		assert(stage._merge_button.text == "자동 승진" and b.merge_auto() == 0)
+	Save.settings = previous
+	Save.settings.save(Save.SETTINGS_PATH)
 	for t in b.towers.duplicate():
 		b._remove(t)
 

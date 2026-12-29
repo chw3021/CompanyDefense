@@ -902,9 +902,10 @@ func set_volume_sfx(v: float) -> void:
 	Audio.apply_volumes()
 
 
-## 자동 승진: 1~max 성까지 합침 (기본 1)
+## 직접 설정한 범위가 없으면 1~4성을 합쳐 전설까지 승진한다.
 func merge_auto_grade() -> int:
-	return clampi(int(settings.get_value("game", "merge_auto_grade", 1)), 1, GameData.MAX_GRADE - 1)
+	var max_grade := GameData.MAX_GRADE - 1
+	return clampi(int(settings.get_value("game", "merge_auto_grade", max_grade)), 1, max_grade)
 
 
 func set_merge_auto_grade(grade: int) -> void:

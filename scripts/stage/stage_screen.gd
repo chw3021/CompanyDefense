@@ -669,32 +669,10 @@ func _pick_policy(id: String, offered_round: int) -> bool:
 
 func _on_merge_pressed() -> void:
 	if battle.merge_auto_pairs_count() == 0:
-		if not battle.merge_pairs(4).is_empty():
-			_offer_legend_promotion()
-			return
-		UI.toast("합칠 직원이 없습니다. 설정에서 승진 범위를 바꿔 보세요.", UI.MUTED)
+		UI.toast("현재 범위에서 합칠 직원이 없습니다. 설정에서 등급과 팀을 확인하세요.", UI.MUTED)
 		return
 	battle.merge_auto()
 	_refresh_hud()
-
-
-## 자동 승진 범위를 바꾸지 않고 사용자가 확인한 경우에만 4성을 별도로 합친다.
-func _offer_legend_promotion() -> void:
-	var pairs := battle.merge_pairs(4).size()
-	if pairs == 0 or battle.finished or battle.revive_pending or _leaving:
-		return
-	var from_book := is_instance_valid(_recipe_modal)
-	if not from_book:
-		_pause_for_overlay()
-	var text := UI.wrap_label("모든 팀에서 같은 4성 직원 %d쌍을 합쳐\n무작위 5성 전설 %d명을 만듭니다.\n\n잠근 직원은 제외하며 자동 승진 설정은 유지됩니다." % [pairs, pairs], 26, UI.TEXT)
-	var promote := func():
-		if battle.merge_all(4) > 0 and from_book:
-			UI.close_modal(_recipe_modal)
-	var popup := UI.modal("5성 전설로 승진", text, [["취소", UI.CARD_HI], ["승진하기", UI.GOLD, promote]], self, false)
-	if not from_book:
-		await popup.tree_exited
-		if is_inside_tree() and not _leaving and not battle.finished:
-			_resume_from_overlay()
 
 
 ## 전투 설정: 자동 승진 범위/팀, 공격 우선순위, 선호 배치 (전투 화면 아래 버튼을 줄이려고 한 창에 모았다)
@@ -1050,13 +1028,7 @@ func _open_recipes() -> void:
 	_pause_for_overlay()
 	var list := UI.vbox(12)
 	list.add_child(UI.wrap_label("세 명을 모으면 아래에서 바로 각성할 수 있습니다.\n첫 번째 직원이 각성하고 나머지 두 명은 재료로 쓰입니다.", 24, UI.TEXT))
-	var pairs := battle.merge_pairs(4).size()
-	if pairs > 0:
-		var promote := UI.button("4성 %d쌍 → 5성 전설 승진" % pairs, UI.PRIMARY, _offer_legend_promotion, 26)
-		promote.custom_minimum_size.y = 76
-		list.add_child(promote)
-	else:
-		list.add_child(UI.wrap_label("같은 4성 직원 둘을 합치면 5성 전설이 됩니다.", 23, UI.GOLD))
+	list.add_child(UI.wrap_label("같은 4성 직원 둘을 합치면 5성 전설이 됩니다.", 23, UI.GOLD))
 	if audit_week:
 		list.add_child(UI.wrap_label("주간 감사에서는 모든 신화가 임시 해금되며 도감에는 등록되지 않습니다.", 22))
 	# 같은 직원이 여러 명이면 잠금이 없는 직원을 먼저 제안한다.
@@ -1190,7 +1162,7 @@ func _open_help() -> void:
 		var order: Dictionary = Battle.Orders.DEFS[id]
 		line.call("%s  /  대기 %d초\n%s" % [order.name, order.cooldown, order.desc], UI.TEXT)
 	section.call("협업과 신화 목표")
-	line.call("같은 4성 직원 둘을 합치면 5성 전설이 됩니다. 신화표에서 4성 승진과 신화 각성을 진행할 수 있습니다. 전투 중 팀 강화와 로비 직원 레벨은 별개입니다.", UI.TEXT)
+	line.call("같은 4성 직원 둘을 합치면 5성 전설이 됩니다. 필요한 직원을 모으면 신화표에서 직접 각성할 수 있습니다. 전투 중 팀 강화와 로비 직원 레벨은 별개입니다.", UI.TEXT)
 	line.call("직원을 선택하고 협업을 누르면 그 직원이 필요한 조합부터 보입니다. 표시된 직원을 상하좌우로 붙이면 청록색으로 연결됩니다. 경영진 회의는 위치와 관계없이 적용됩니다. 같은 효과는 중복되지 않습니다.", UI.TEXT)
 	line.call("직원 탭의 신화 인사기록부에서 목표를 정하면 전투 중 각성에 필요한 직원에게 금색 표시가 붙습니다.", UI.MUTED)
 	section.call("팀 레벨업 (인사 / 개발 / 영업)")
@@ -1232,6 +1204,7 @@ func _open_help() -> void:
 	line.call("현재 고용: %s / 우선순위: %s / 시드: %d" % [Save.hire_team_label(), Save.target_mode_label(), battle.run_seed], UI.TEXT)
 
 	section.call("자동 승진")
+	line.call("기본 범위는 1~4성입니다. 자동 승진을 누르면 같은 직원끼리 5성 전설까지 합칩니다. 잠근 직원은 제외됩니다.", UI.TEXT)
 	line.call("현재 범위 1~%d성 / 팀: %s. 아래 '설정'에서 바꿀 수 있습니다." % [Save.merge_auto_grade(), Save.merge_auto_team_label()], UI.TEXT)
 
 	section.call("적 방어력")
@@ -1372,10 +1345,6 @@ func _refresh_hud() -> void:
 	# 범위/팀은 설정 창에서 보여 주고 여기는 합칠 수 있는 쌍 수만
 	var pairs := battle.merge_auto_pairs_count()
 	_merge_button.text = "자동 승진 %d" % pairs if pairs > 0 else "자동 승진"
-	if pairs == 0:
-		var legends := battle.merge_pairs(4).size()
-		if legends > 0:
-			_merge_button.text = "4성 승진 %d쌍" % legends
 	_merge_button.disabled = false
 	if _recipe_button:
 		var ready := view.any_awaken_ready()
