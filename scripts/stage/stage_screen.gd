@@ -30,6 +30,7 @@ var _hire_team_button: Button
 var _relic_button: Button
 var _merge_button: Button  # 자동 승진
 var _recipe_button: Button  # 신화표 (합성 가능 시 강조)
+var _recipe_modal: Control
 var _sell_armed: Tower  # 퇴사 버튼을 한 번 눌러 확인을 기다리는 직원
 var _sell_token := 0
 var _map_area: Control
@@ -667,12 +668,33 @@ func _pick_policy(id: String, offered_round: int) -> bool:
 
 
 func _on_merge_pressed() -> void:
-	# 범위/팀은 '설정' 창에서. 자동 승진은 합치기만.
 	if battle.merge_auto_pairs_count() == 0:
+		if not battle.merge_pairs(4).is_empty():
+			_offer_legend_promotion()
+			return
 		UI.toast("합칠 직원이 없습니다. 설정에서 승진 범위를 바꿔 보세요.", UI.MUTED)
 		return
 	battle.merge_auto()
 	_refresh_hud()
+
+
+## 자동 승진 범위를 바꾸지 않고 사용자가 확인한 경우에만 4성을 별도로 합친다.
+func _offer_legend_promotion() -> void:
+	var pairs := battle.merge_pairs(4).size()
+	if pairs == 0 or battle.finished or battle.revive_pending or _leaving:
+		return
+	var from_book := is_instance_valid(_recipe_modal)
+	if not from_book:
+		_pause_for_overlay()
+	var text := UI.wrap_label("모든 팀에서 같은 4성 직원 %d쌍을 합쳐\n무작위 5성 전설 %d명을 만듭니다.\n\n잠근 직원은 제외하며 자동 승진 설정은 유지됩니다." % [pairs, pairs], 26, UI.TEXT)
+	var promote := func():
+		if battle.merge_all(4) > 0 and from_book:
+			UI.close_modal(_recipe_modal)
+	var popup := UI.modal("5성 전설로 승진", text, [["취소", UI.CARD_HI], ["승진하기", UI.GOLD, promote]], self, false)
+	if not from_book:
+		await popup.tree_exited
+		if is_inside_tree() and not _leaving and not battle.finished:
+			_resume_from_overlay()
 
 
 ## 전투 설정: 자동 승진 범위/팀, 공격 우선순위, 선호 배치 (전투 화면 아래 버튼을 줄이려고 한 창에 모았다)
@@ -890,7 +912,7 @@ func _build_tower_card() -> PanelContainer:
 	recipe.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	recipe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	mythic.add_child(recipe)
-	var awaken := UI.button("신화 각성", Color("7a3fb0"), _request_awakening, 24)
+	var awaken := UI.button("신화 각성", Color("7a3fb0"), _on_recipe_pressed, 24)
 	awaken.custom_minimum_size = Vector2(0, 56)
 	awaken.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	awaken.clip_text = true
@@ -920,15 +942,14 @@ func _fill_recipe(t: Tower) -> void:
 	if _card_widgets.awaken.get_meta("recipe_state", []) == [ok, unlocked]:
 		return
 	_card_widgets.awaken.set_meta("recipe_state", [ok, unlocked])
-	_card_widgets.awaken.disabled = not ok
 	if not unlocked:
-		_card_widgets.awaken.text = "잠김"
+		_card_widgets.awaken.text = "해금 조건"
 		UI.recolor(_card_widgets.awaken, Color("7a3fb0"))
 	elif ok:
 		_card_widgets.awaken.text = "신화 각성 !"
 		UI.recolor(_card_widgets.awaken, UI.GOLD)
 	else:
-		_card_widgets.awaken.text = "신화 각성"
+		_card_widgets.awaken.text = "재료 확인"
 		UI.recolor(_card_widgets.awaken, Color("7a3fb0"))
 
 
@@ -980,12 +1001,12 @@ func _open_skill_detail() -> void:
 	UI.modal("스킬 상세", UI.bind_modal_scroll(UI.scroll(v)), [["닫기", UI.CARD_HI]], self)
 
 
-func _request_awakening() -> void:
-	var t := battle.selected
+func _request_awakening(base: Tower = null) -> void:
+	var t := base if base != null else battle.selected
 	if t == null or not battle.can_awaken(t):
 		return
 	var locked_members := battle.locked_for_awakening(t)
-	if locked_members.is_empty():
+	if base == null and locked_members.is_empty():
 		battle.awaken(t)
 		return
 	var names := PackedStringArray()
@@ -995,10 +1016,22 @@ func _request_awakening() -> void:
 	var cost := "각성하면 재료 직원 두 명은 사라집니다."
 	if battle.has_policy("venture"):
 		cost = "재료 직원 두 명을 사용합니다. 사내 벤처 효과로 30% 확률로 한 명이 남습니다."
-	var text := UI.wrap_label("잠근 직원  %s\n각성 결과  %s\n\n%s 계속할까요?" % [", ".join(names), result, cost], 25, UI.TEXT)
-	UI.modal("잠근 직원 사용", text, [
+	var parts := battle.recipe_towers(t)
+	var text := UI.vbox(12)
+	text.add_child(UI.wrap_label("%s → %s" % [t.name, result], 30, UI.GOLD))
+	text.add_child(UI.wrap_label("각성 위치  %d행 %d열\n재료  %s + %s" % [t.cell.y + 1, t.cell.x + 1, parts[0].name, parts[1].name], 26, UI.TEXT))
+	if not names.is_empty():
+		text.add_child(UI.wrap_label("잠근 직원  " + ", ".join(names), 26, UI.DANGER))
+	text.add_child(UI.wrap_label(cost, 25))
+	var confirm := func():
+		if not battle.can_awaken(t) or battle.locked_for_awakening(t) != locked_members:
+			return
+		battle.awaken(t, locked_members)
+		if is_instance_valid(_recipe_modal):
+			UI.close_modal(_recipe_modal)
+	UI.modal("잠근 직원 사용" if not names.is_empty() else "신화 각성 확인", text, [
 		["취소", UI.CARD_HI],
-		["각성하기", UI.DANGER, func(): battle.awaken(t, locked_members)],
+		["각성하기", UI.DANGER if not names.is_empty() else UI.GOLD, confirm],
 	], self, false)
 
 
@@ -1010,13 +1043,27 @@ func _on_recipe_pressed() -> void:
 	_open_recipes()
 
 
-## 신화 조합표: 합성 가능 행을 맨 위 + 하이라이트, 초상화 표시
+## 선택한 직원의 조합을 먼저 표시하고, 나머지는 각성 가능한 순으로 정렬한다.
 func _open_recipes() -> void:
+	if battle.finished or battle.revive_pending or _leaving or get_tree().has_group("ui_modal"):
+		return
+	_pause_for_overlay()
 	var list := UI.vbox(12)
-	var unlock_text := "주간 감사에서는 모든 신화가 임시 해금되며 도감에는 등록되지 않습니다." if audit_week else "신화는 직원 관리에서 그 팀 직원을 모두 레벨 %d 이상으로 올려야 해금됩니다." % GameData.MYTHIC_UNLOCK_LEVEL
-	list.add_child(UI.wrap_label("세 팀의 전설 3명(또는 특수 직원 + 전설 2명)을 모으면 신화로 각성! 첫 번째 직원을 누르고 '신화 각성'.\n첫 번째 직원이 각성하고 나머지 두 명은 소모됩니다.\n" + unlock_text, 22, UI.MUTED))
-	var on_field := func(id: String) -> bool:
-		return battle.towers.any(func(t: Tower): return t.id == id)
+	list.add_child(UI.wrap_label("세 명을 모으면 아래에서 바로 각성할 수 있습니다.\n첫 번째 직원이 각성하고 나머지 두 명은 재료로 쓰입니다.", 24, UI.TEXT))
+	var pairs := battle.merge_pairs(4).size()
+	if pairs > 0:
+		var promote := UI.button("4성 %d쌍 → 5성 전설 승진" % pairs, UI.PRIMARY, _offer_legend_promotion, 26)
+		promote.custom_minimum_size.y = 76
+		list.add_child(promote)
+	else:
+		list.add_child(UI.wrap_label("같은 4성 직원 둘을 합치면 5성 전설이 됩니다.", 23, UI.GOLD))
+	if audit_week:
+		list.add_child(UI.wrap_label("주간 감사에서는 모든 신화가 임시 해금되며 도감에는 등록되지 않습니다.", 22))
+	# 같은 직원이 여러 명이면 잠금이 없는 직원을 먼저 제안한다.
+	var on_field := {}
+	for t: Tower in battle.towers:
+		if not on_field.has(t.id) or (on_field[t.id].locked and not t.locked):
+			on_field[t.id] = t
 	var rows: Array = []
 	var pins := {}
 	var refresh_pins := func():
@@ -1028,9 +1075,12 @@ func _open_recipes() -> void:
 		var m: Dictionary = GameData.MYTHICS[id]
 		var unlocked := audit_week > 0 or GameData.mythic_unlocked(Save.user, id)
 		var needs: Array = [m.base] + m.recipe
-		var ready := unlocked and needs.all(func(need: String): return on_field.call(need))
+		var ready := on_field.has(m.base) and battle.can_awaken(on_field[m.base])
 		rows.append({"id": id, "m": m, "unlocked": unlocked, "needs": needs, "ready": ready})
+	var selected_id := battle.mythic_for(battle.selected)
 	rows.sort_custom(func(a, b):
+		if a.id == selected_id or b.id == selected_id:
+			return a.id == selected_id and b.id != selected_id
 		if a.ready != b.ready:
 			return a.ready
 		if a.unlocked != b.unlocked:
@@ -1063,9 +1113,7 @@ func _open_recipes() -> void:
 		titles.add_child(UI.label(m.name, 30, GameData.grade_color(GameData.MYTHIC_GRADE)))
 		titles.add_child(UI.label("%s팀 신화" % GameData.team_name(GameData.towers[id].team), 22, UI.MUTED))
 		head.add_child(titles)
-		if ready:
-			head.add_child(UI.label("합성 가능", 22, UI.GOLD))
-		elif not unlocked:
+		if not unlocked:
 			head.add_child(UI.label("잠김", 22, UI.DANGER))
 		var pin := UI.button("", UI.CARD_HI, func():
 			Save.set_mythic_goal("" if Save.user.mythic_goal == id else id)
@@ -1075,11 +1123,11 @@ func _open_recipes() -> void:
 		head.add_child(pin)
 		body.add_child(head)
 		if not unlocked:
-			body.add_child(UI.wrap_label(GameData.mythic_lock_text(Save.user, id), 20, UI.DANGER, HORIZONTAL_ALIGNMENT_LEFT))
+			body.add_child(UI.wrap_label("로비 직원 탭에서 " + GameData.mythic_lock_text(Save.user, id), 23, UI.WARN, HORIZONTAL_ALIGNMENT_LEFT))
 		var parts := UI.hbox(6)
 		for need in row.needs:
 			var t: Dictionary = GameData.towers[need]
-			var have: bool = on_field.call(need)
+			var have := on_field.has(need)
 			var chip := UI.panel(Color(UI.SUCCESS, 0.16) if have else Color(0, 0, 0, 0.25), 10, 6)
 			chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var member := UI.vbox(2)
@@ -1092,11 +1140,20 @@ func _open_recipes() -> void:
 			chip.add_child(member)
 			parts.add_child(chip)
 		body.add_child(parts)
+		if ready:
+			var awaken := UI.button("신화 각성", UI.GOLD, _request_awakening.bind(on_field[m.base]), 28)
+			awaken.name = "Awaken_" + id
+			awaken.custom_minimum_size.y = 80
+			body.add_child(awaken)
 		body.add_child(UI.wrap_label("%s: %s" % [m.skill.skillName, m.skill.description], 21, Color("c9d4ff"), HORIZONTAL_ALIGNMENT_LEFT))
 		list.add_child(card)
 	refresh_pins.call()
 	# 스크롤을 모달 content 로 직접 넘겨 높이를 고정한다 (안쪽 VBox+스크롤 중첩이면 웹에서 스크롤이 먹통이 된다)
-	UI.modal("신화 조합표", UI.bind_modal_scroll(UI.scroll(list)), [["닫기", UI.CARD_HI]], self)
+	_recipe_modal = UI.modal("신화 조합표", UI.bind_modal_scroll(UI.scroll(list), 560, 880), [["닫기", UI.CARD_HI]], self)
+	await _recipe_modal.tree_exited
+	_recipe_modal = null
+	if is_inside_tree() and not _leaving and not battle.finished:
+		_resume_from_overlay()
 
 
 ## 도움말: 팀 레벨업, 협상, 적 방어력
@@ -1133,6 +1190,7 @@ func _open_help() -> void:
 		var order: Dictionary = Battle.Orders.DEFS[id]
 		line.call("%s  /  대기 %d초\n%s" % [order.name, order.cooldown, order.desc], UI.TEXT)
 	section.call("협업과 신화 목표")
+	line.call("같은 4성 직원 둘을 합치면 5성 전설이 됩니다. 신화표에서 4성 승진과 신화 각성을 진행할 수 있습니다. 전투 중 팀 강화와 로비 직원 레벨은 별개입니다.", UI.TEXT)
 	line.call("직원을 선택하고 협업을 누르면 그 직원이 필요한 조합부터 보입니다. 표시된 직원을 상하좌우로 붙이면 청록색으로 연결됩니다. 경영진 회의는 위치와 관계없이 적용됩니다. 같은 효과는 중복되지 않습니다.", UI.TEXT)
 	line.call("직원 탭의 신화 인사기록부에서 목표를 정하면 전투 중 각성에 필요한 직원에게 금색 표시가 붙습니다.", UI.MUTED)
 	section.call("팀 레벨업 (인사 / 개발 / 영업)")
@@ -1314,6 +1372,10 @@ func _refresh_hud() -> void:
 	# 범위/팀은 설정 창에서 보여 주고 여기는 합칠 수 있는 쌍 수만
 	var pairs := battle.merge_auto_pairs_count()
 	_merge_button.text = "자동 승진 %d" % pairs if pairs > 0 else "자동 승진"
+	if pairs == 0:
+		var legends := battle.merge_pairs(4).size()
+		if legends > 0:
+			_merge_button.text = "4성 승진 %d쌍" % legends
 	_merge_button.disabled = false
 	if _recipe_button:
 		var ready := view.any_awaken_ready()

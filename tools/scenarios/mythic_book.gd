@@ -9,6 +9,32 @@ func _shot(label: String) -> void:
 		await dev.shot(label)
 
 
+func _check_promotion(stage, b: Battle) -> void:
+	var grade := Save.merge_auto_grade()
+	var team := Save.merge_auto_team()
+	Save.set_merge_auto_grade(3)
+	Save.set_merge_auto_team("hr")
+	var locked := b._place("tower_dv4", b.desk_cells[0])
+	b.toggle_lock(locked)
+	b._place("tower_dv4", b.desk_cells[1])
+	b._place("tower_dv4", b.desk_cells[2])
+	stage._refresh_hud()
+	assert(b.merge_auto_pairs_count() == 0 and stage._merge_button.text == "4성 승진 1쌍")
+	assert(dev.press("4성 승진") and dev.press("취소"))
+	await dev.wait(0.3)
+	assert(b.towers.size() == 3)
+	assert(dev.press("신화표"))
+	await dev.wait(0.3)
+	assert(dev.press("4성 1쌍") and dev.press("승진하기"))
+	await dev.wait(0.3)
+	assert(b.towers.size() == 2 and locked in b.towers and b.towers.back().grade == 5)
+	assert(Save.merge_auto_grade() == 3 and Save.merge_auto_team() == "hr")
+	Save.set_merge_auto_grade(grade)
+	Save.set_merge_auto_team(team)
+	for t in b.towers.duplicate():
+		b._remove(t)
+
+
 func run(driver) -> void:
 	if not OS.has_feature("editor") or ProjectSettings.get_setting("application/config/name") == "컴퍼니 디펜스":
 		push_error("앱 이름을 바꾼 별도 테스트 프로젝트에서만 실행하세요.")
@@ -37,6 +63,7 @@ func run(driver) -> void:
 	var b: Battle = stage.battle
 	b.set_process(false)
 	await dev.wait(2.5)
+	await _check_promotion(stage, b)
 	var i := 0
 	for id in GameData.MYTHICS:
 		var m: Dictionary = GameData.MYTHICS[id]
@@ -56,11 +83,27 @@ func run(driver) -> void:
 			b.select(base)
 			stage._refresh_hud()
 			await _shot("goal")
-			stage._open_recipes()
+		if i == 0 or GameData.SPECIALS.has(base.id):
+			b.select(null)
+			stage._refresh_hud()
+			await dev.frames(3)
+			await dev.tap(stage._recipe_button.get_global_rect().get_center())
 			await _shot("recipe")
-			assert(dev.press("닫기"))
+			var button: Button = stage._recipe_modal.find_child("Awaken_" + id, true, false)
+			assert(button != null and button.is_visible_in_tree())
+			await dev.tap(button.get_global_rect().get_center())
 			await dev.wait(0.25)
-		b.awaken(base)
+			if i == 0:
+				assert(dev.press("취소"))
+				await dev.wait(0.25)
+				assert(b.can_awaken(base) and b.session.mythics == 0)
+				await dev.tap(button.get_global_rect().get_center())
+				await dev.wait(0.25)
+			assert(dev.press("각성하기"))
+			await dev.wait(0.3)
+			assert(not is_instance_valid(stage._recipe_modal))
+		else:
+			b.awaken(base)
 		assert(b.selected.id == id and "board" not in b.cooperation.for_employee(b.selected))
 		assert(Save.user.mythic_book[id].count == 1)
 		var enemy := Enemy.new("printer", 321, b)
