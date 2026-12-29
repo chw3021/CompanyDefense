@@ -4,6 +4,8 @@
 # 연동 정보(refresh token)는 user://account.json 에만 두고 클라우드 저장 데이터에는 넣지 않는다.
 extends Node
 
+const Weekly = preload("res://scripts/stage/weekly_audit.gd")
+
 ## 웹 redirect / 기기 코드 로그인이 끝나면 (error 가 "" 이면 성공)
 signal login_done(error: String)
 signal device_code_ready(user_code: String, url: String)
@@ -37,6 +39,7 @@ var _id_token := ""
 var _expires_at := 0
 var _dirty := false
 var _uploading := false
+var _weekly_sent := []  # 같은 기록을 세이브 업로드와 랭킹 조회 때마다 다시 쓰지 않는다.
 var _cancel_device := false
 var _anon := {}  # {uid, refresh_token, id_token, expires_at}
 ## 웹에서 로그인 페이지로 다녀온 직후의 결과. 메인 화면이 뜰 때 take_pending() 으로 가져간다
@@ -401,6 +404,7 @@ func upload() -> bool:
 		return false
 	# 세이브와 함께 무한 야근 랭킹도 맞춘다 (실패해도 세이브는 성공으로 둔다)
 	await submit_endless_rank()
+	await submit_weekly_rank(Weekly.index())
 	return true
 
 
@@ -411,6 +415,36 @@ func _auto_upload() -> void:
 	_uploading = true
 	await upload()
 	_uploading = false
+
+
+## 주차별 순위는 일반 근무 및 무한 야근과 별도의 경로에 저장한다.
+func submit_weekly_rank(week: int) -> bool:
+	if Dev._scenario != null or week != Weekly.index() or Weekly.best(week) <= 0:
+		return false
+	var s := await _name_session()
+	if s.is_empty() or week != Weekly.index() or Weekly.best(week) <= 0:
+		return false
+	var body := {"name": str(Save.user.get("name", Save.DEFAULT_NAME)), "score": Weekly.best(week),
+		"week": week, "updated": _now()}
+	var record := [s.uid, week, body.score, body.name]
+	if record == _weekly_sent:
+		return true
+	var response := await _request(HTTPClient.METHOD_PUT,
+			"%s/leaderboards/weekly/w%d/%s.json?auth=%s" % [DB_URL, week, s.uid, s.token], JSON.stringify(body))
+	if response.code == 200:
+		_weekly_sent = record
+	return response.code == 200
+
+
+func fetch_weekly_ranks(week: int) -> Variant:
+	if Dev._scenario != null or week != Weekly.index():
+		return null
+	var s := await _name_session()
+	if s.is_empty():
+		return null
+	var url := "%s/leaderboards/weekly/w%d.json?auth=%s" % [DB_URL, week, s.token]
+	var response := await _request(HTTPClient.METHOD_GET, url + "&orderBy=%22score%22&limitToLast=50")
+	return Weekly.rankings(response.data, s.uid) if response.code == 200 else null
 
 
 # ------------------------------------------------------------------ 무한 야근 랭킹

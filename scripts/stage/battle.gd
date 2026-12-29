@@ -24,6 +24,11 @@ signal rest_started(reason: String)  # 정비 시작 (UI가 배너/버튼 갱신
 signal rest_ended
 signal revive_offered  # 패배 직전 부활 제안 (광고는 라이브 전투 해제 후)
 
+const Policies = preload("res://scripts/stage/company_policies.gd")
+const Cooperation = preload("res://scripts/stage/cooperation.gd")
+const Orders = preload("res://scripts/stage/executive_skills.gd")
+const Weekly = preload("res://scripts/stage/weekly_audit.gd")
+const AUDIT_STEP := 1.0 / 30.0
 const SPAWN_COST := 100
 const HIRE_TEAM_COST := 130  # 팀 지정 고용 할증
 const TRADE_CHANCES := [0.8, 0.6, 0.4, 0.25, 0.1]  # 협상 성공 확률 (1~5성)
@@ -35,16 +40,23 @@ const REST_EVERY := 10     # 야근: N라운드마다 자동 정비
 const EVENT_EVERY := 7     # 야근 랜덤 이벤트 주기(라운드)
 
 var stage_id: int
+var audit_week := 0
+var _audit_time := 0.0
 var def: Dictionary
 var cell := 72.0
 var map: Array
 var path: Array[Vector2] = []
+var routes := []
 var desk_cells: Array[Vector2i] = []
 var boss_cells: Array[Vector2i] = []
 
 var enemies: Array = []    # Array[Enemy]
 var roster_version := 0  # 직원 조합이 바뀔 때만 화면의 각성 가능 목록을 갱신한다.
 var towers: Array = []     # Array[Tower]
+var cooperation := Cooperation.new()
+var orders := []
+var order_cooldowns := {}
+var order_active := {}
 var projectiles: Array = []
 var effects: Array = []
 var templates := {}        # towerId -> 능력치 템플릿
@@ -53,6 +65,7 @@ var team_level := {"hr": 1, "dv": 1, "sl": 1}
 var life := MAX_LIFE
 var coins := 0
 var relics := 0  # 보스를 잡으면 얻는 유물. 하나로 특수 직원 한 명을 뽑는다
+var relic_candidate := ""  # 현재 유물의 배치 후보. 창을 닫아도 유지한다.
 var kills := 0
 var score := 0
 var speed := 1.0
@@ -70,6 +83,10 @@ var event_id := ""         # 이번 라운드 야근 이벤트
 var event_label := ""
 var hire_blocked := false  # 이벤트: 책상 부족
 var coin_mult := 1.0       # 이벤트: 야근 수당
+var policy_history := []   # 채택한 정책과 선택 기회를 얻은 라운드
+var policy_options := []   # 처음 공개한 세 후보를 선택할 때까지 유지
+var policy_rounds := []    # 자동 정비를 꺼도 선택 기회를 모아 둔다.
+var policy_exit_used := false
 var target_mode := "auto"  # Save.target_mode 캐시
 var run_seed := 0
 var rng := RandomNumberGenerator.new()
@@ -92,10 +109,18 @@ var _time := 0.0
 ## 이번 판 기록 (끝날 때 Save.record_session 으로 미션/업적에 반영)
 const NEW_SESSION := {"kills": 0, "boss_kills": 0, "merges": 0, "hires": 0, "skills": 0, "max_grade": 1, "mythics": 0, "damage": 0}
 var session := NEW_SESSION.duplicate()
+# 승진이나 퇴사 후에도 전투 기록이 남도록 직원 종류별로 집계한다.
+const STAFF_ROW := {"damage": 0, "boss_damage": 0, "kills": 0, "skills": 0,
+		"coins": 0, "speed_buffs": 0, "defense_debuffs": 0}
+var staff_stats := {}
+var boss_history := []
+var partial_stats := false
+var _results_recorded := false
 
 
-func setup(p_stage_id: int, cell_size: float, resuming := false, start_coin_ad := false) -> void:
-	stage_id = p_stage_id
+func setup(p_stage_id: int, cell_size: float, resuming := false, start_coin_ad := false, week := 0) -> void:
+	audit_week = week
+	stage_id = Weekly.stage(week) if week else p_stage_id
 	def = StageDefs.STAGES[stage_id]
 	endless = StageDefs.is_endless(stage_id)
 	loop = def.get("loop", false)
@@ -104,8 +129,14 @@ func setup(p_stage_id: int, cell_size: float, resuming := false, start_coin_ad :
 	cell = cell_size
 	map = def.map
 	target_mode = Save.target_mode()
-	for wp in StageDefs.waypoints(map):
-		path.append(cell_center(wp))
+	orders = Orders.equipped()
+	var paths: Array = def.routes if def.has("routes") else [StageDefs.waypoints(map)]
+	for waypoints in paths:
+		var route: Array[Vector2] = []
+		for wp in waypoints:
+			route.append(cell_center(wp))
+		routes.append(route)
+	path = routes[0]
 	for row in map.size():
 		for col in map[row].size():
 			if float(map[row][col]) == 0.0:
@@ -119,10 +150,14 @@ func setup(p_stage_id: int, cell_size: float, resuming := false, start_coin_ad :
 	speed = Save.game_speed()
 	if resuming:
 		return  # 이어하기는 저장된 능력치를 쓰고 다음 판의 시드와 시작 보너스를 소비하지 않는다.
-	_init_rng()
-	var user: Dictionary = Save.user
-	coins = int(def.start_coins) + GameData.start_coin_bonus(user)
-	if start_coin_ad:
+	if audit_week:
+		run_seed = Weekly.run_seed(audit_week)
+		rng.seed = run_seed
+	else:
+		_init_rng()
+	var user: Dictionary = Weekly.profile() if audit_week else Save.user
+	coins = Weekly.COINS if audit_week else int(def.start_coins) + GameData.start_coin_bonus(user)
+	if start_coin_ad and not audit_week:
 		coins += Save.START_COIN_AD_BONUS
 	for tower_id in GameData.tower_ids:
 		var level: int = user.get("towers", {}).get(tower_id, 1)
@@ -152,8 +187,49 @@ func pick_id(ids: Array) -> String:
 	return str(ids[rng.randi_range(0, ids.size() - 1)])
 
 
-func hire_cost() -> int:
-	return HIRE_TEAM_COST if Save.hire_team() != "" else SPAWN_COST
+func hire_cost(team := Save.hire_team()) -> int:
+	var base := HIRE_TEAM_COST if team != "" else SPAWN_COST
+	var mult := Policies.HIRE_MULT if has_policy("budget") else 1.0
+	return roundi(base * mult * (0.9 if cooperation.active.has("fair") else 1.0))
+
+
+func has_policy(id: String) -> bool:
+	if endless:
+		for item in policy_history:
+			if item.id == id:
+				return true
+	return false
+
+
+func policy_pending_count() -> int:
+	return policy_rounds.size()
+
+
+func policy_round() -> int:
+	return policy_rounds.front() if not policy_rounds.is_empty() else 0
+
+
+func _draw_policies() -> void:
+	if policy_rounds.is_empty() or not policy_options.is_empty():
+		return
+	var unlocked := GameData.MYTHICS.keys().any(func(id): return GameData.mythic_unlocked(Save.user, id))
+	policy_options = Policies.draw(run_seed, policy_round(), policy_history, unlocked)
+
+
+func choose_policy(id: String, offered_round: int) -> bool:
+	if not endless or finished or revive_pending or policy_rounds.is_empty():
+		return false
+	if offered_round != policy_round() or id not in policy_options:
+		return false
+	policy_history.append({"id": id, "round": policy_rounds.pop_front()})
+	policy_options.clear()
+	_draw_policies()
+	for t: Tower in towers:
+		t.recalculate()
+	if selected != null:
+		select(selected)
+	hud_changed.emit()
+	return true
 
 
 func cell_center(c: Vector2i) -> Vector2:
@@ -242,9 +318,23 @@ func _process(delta: float) -> void:
 	advance(minf(delta, DT_CLAMP) * speed)
 
 
+## 브라우저의 누적 시간 처리와 일반 프레임 모두 동일한 간격으로 감사를 진행한다.
 func advance(dt: float) -> void:
-	if paused or resting or finished:
+	if setup_frozen() or finished:
 		return
+	if audit_week:
+		if not wave_running:
+			return
+		_audit_time += dt
+		while _audit_time + 0.0000001 >= AUDIT_STEP and wave_running and not finished:
+			_audit_time -= AUDIT_STEP
+			_advance_step(AUDIT_STEP)
+		return
+	_advance_step(dt)
+
+
+func _advance_step(dt: float) -> void:
+	var running := wave_running
 	_time += dt
 	_run_tasks(dt)
 	_update_wave(dt)
@@ -264,6 +354,8 @@ func advance(dt: float) -> void:
 		t.update(dt)
 	_update_projectiles(dt)
 	_update_effects(dt)
+	if running and not order_cooldowns.is_empty():
+		Orders.advance(self, dt)
 
 
 ## 일시정지/정비 중에는 시뮬만 멈추고 배치는 할 수 있다
@@ -283,31 +375,42 @@ func _update_wave(dt: float) -> void:
 		round_left -= dt
 		if round_left <= 0:
 			_next_round()
+			if resting:
+				return
 		elif ceili(round_left) != shown:
 			hud_changed.emit()  # 남은 시간 표시
 	if not _pending.is_empty():
 		_since_spawn += dt
 		if _since_spawn >= _spawn_delay:
-			var spawn: Array = _pending.pop_front()
-			var e := Enemy.new(spawn[0], spawn[1], self, spawn[2])
-			if has_boss_room and e.is_boss():
-				e.anchor(boss_room)
-				message.emit("보스 등장! 보스를 잡기 전엔
-일반 적을 공격할 수 없어요", UI.DANGER)
-			enemies.append(e)
-			enemy_spawned.emit(e)
+			for lane in (routes.size() if def.get("parallel", false) else 1):
+				if _pending.is_empty():
+					break
+				_spawn_enemy(_pending.pop_front())
 			_since_spawn = 0.0
 			if loop:
 				hud_changed.emit()  # 적 수 표시
-			if e.type.has("desc") and Save.mark_enemy_seen(e.type_id):
-				message.emit("새로운 적: %s\n%s" % [e.type.name, e.type.desc], UI.WARN)
 	elif enemies.is_empty() and not loop:
 		_on_wave_cleared()
+
+
+func _spawn_enemy(spawn: Array) -> void:
+	var e := Enemy.new(spawn[0], spawn[1], self, spawn[2])
+	if spawn.size() > 3:
+		e.route = routes[spawn[3]]
+		e.pos = e.route[0]
+	if has_boss_room and e.is_boss():
+		e.anchor(boss_room)
+		message.emit("보스 등장! 보스를 잡기 전엔\n일반 적을 공격할 수 없어요", UI.DANGER)
+	enemies.append(e)
+	enemy_spawned.emit(e)
+	if e.type.has("desc") and Save.mark_enemy_seen(e.type_id):
+		message.emit("새로운 적: %s\n%s" % [e.type.name, e.type.desc], UI.WARN)
 
 
 func start_wave() -> void:
 	if not can_start_wave():
 		return
+	_audit_time = 0.0
 	_pending.clear()
 	_queue_wave(wave_index)
 	_since_spawn = _spawn_delay  # 첫 적은 바로 나온다
@@ -324,7 +427,10 @@ func _queue_wave(index: int) -> void:
 	for group in wave[1]:
 		var hp: float = float(group[1]) * StageDefs.ENEMIES[group[0]].hp_mult * float(def.get("hp_scale", 1.0))
 		for i in int(group[2]):
-			_pending.append([group[0], hp, index if endless else 0])
+			var unit := [group[0], hp, index if endless else 0]
+			if routes.size() > 1:
+				unit.append(count % routes.size())
+			_pending.append(unit)
 			count += 1
 	_spawn_delay = wave[0]
 	if loop and count > 0:
@@ -335,9 +441,14 @@ func _queue_wave(index: int) -> void:
 func _next_round() -> void:
 	wave_index += 1
 	score += 100
-	_clear_round_event()
-	var bonus := int((30 + 10 * wave_index) * coin_mult)
+	var rate := Policies.BONUS_MULT if has_policy("budget") else 1.0
+	var bonus := roundi((30 + 10 * wave_index) * coin_mult * rate)
 	coins += bonus
+	_clear_round_event()
+	policy_exit_used = false
+	if endless and (wave_index + 1) % Policies.EVERY == 0:
+		policy_rounds.append(wave_index + 1)
+		_draw_policies()
 	_tick_reposition_cds()
 	message.emit("라운드 보너스 +%d" % bonus, UI.GOLD)
 	# 자동 정비가 열릴 때만 다음 라운드 시작을 end_rest까지 미룬다.
@@ -402,7 +513,7 @@ func _roll_round_event() -> void:
 	match pick:
 		0:
 			event_id = "overtime_pay"
-			event_label = "야근 수당 2배"
+			event_label = "야근 수당 (라운드 보너스 2배)"
 			coin_mult = 2.0
 		1:
 			event_id = "power_hour"
@@ -464,15 +575,34 @@ func _on_wave_cleared() -> void:
 
 # ------------------------------------------------------------------ 적
 
-func on_enemy_damaged(e: Enemy, amount: float, magic_share: float) -> void:
+func _record_boss(e: Enemy, status: String) -> void:
+	var wave := (e.spawn_index if endless else wave_index) + 1
+	if endless and e.boss_spawn_time < 0.0 and e.spawn_index == 0:
+		wave = 0  # 첫 저장 형식의 보스는 등장 라운드를 알 수 없다.
+	boss_history.append({
+		"id": e.type_id, "wave": wave,
+		"seconds": _time - e.boss_spawn_time if e.boss_spawn_time >= 0.0 else -1.0,
+		"hp": e.hp, "max_hp": e.max_hp, "status": status,
+	})
+
+
+func on_enemy_damaged(e: Enemy, amount: float, magic_share: float, source_id := "") -> void:
 	session.damage = int(session.damage) + int(amount)
+	if source_id != "":
+		var row: Dictionary = staff_stats[source_id]
+		row.damage += int(amount)
+		if e.is_boss():
+			row.boss_damage += int(amount)
 	enemy_damaged.emit(e, amount, magic_share)
 
 
-func on_enemy_killed(e: Enemy) -> void:
+func on_enemy_killed(e: Enemy, source_id := "") -> void:
 	enemies.erase(e)
 	session.kills += 1
+	if source_id != "":
+		staff_stats[source_id].kills += 1
 	if e.is_boss():
+		_record_boss(e, "처치")
 		session.boss_kills += 1
 		relics += 1
 		floating.emit("유물 획득!", e.pos + Vector2(0, -cell * 0.6), UI.PURPLE)
@@ -480,9 +610,14 @@ func on_enemy_killed(e: Enemy) -> void:
 		_update_blocking()
 	enemy_died.emit(e)
 	kills += 1
-	coins += int(e.type.reward)
+	var reward := int(e.type.reward)
+	if cooperation.active.has("incentive"):
+		reward += 2
+	if e.is_boss() and has_policy("bounty"):
+		reward += Policies.BOUNTY
+	coins += reward
 	score += 200 if e.is_boss() else 10
-	floating.emit("+%d" % int(e.type.reward), e.pos, UI.GOLD)
+	floating.emit("+%d" % reward, e.pos, UI.GOLD)
 	if e.type.has("split"):
 		_split(e)
 	hud_changed.emit()
@@ -506,14 +641,16 @@ func on_enemy_ability(e: Enemy) -> void:
 
 func on_enemy_leaked(e: Enemy) -> void:
 	enemies.erase(e)
+	if e.is_boss():
+		_record_boss(e, "통과")
 	enemy_escaped.emit(e)
 	# 금고 같은 보너스 적은 놓쳐도 목숨이 줄지 않는다 (보상만 날아간다)
 	if e.type.get("bonus", false):
-		floating.emit("금고 놓침", path[path.size() - 1], UI.MUTED)
+		floating.emit("금고 놓침", e.pos, UI.MUTED)
 		hud_changed.emit()
 		return
 	life = 0 if e.is_boss() else life - 1
-	floating.emit("보스 탈출!" if e.is_boss() else "-1", path[path.size() - 1], UI.DANGER)
+	floating.emit("보스 탈출!" if e.is_boss() else "-1", e.pos, UI.DANGER)
 	hud_changed.emit()
 	if life <= 0:
 		life = 0
@@ -535,13 +672,17 @@ func _free_desks() -> Array:
 
 func _place(tower_id: String, c: Vector2i) -> Tower:
 	var t := Tower.new(tower_id, templates[tower_id], self, c)
+	if not staff_stats.has(tower_id):
+		staff_stats[tower_id] = STAFF_ROW.duplicate()
 	towers.append(t)
+	cooperation.refresh(towers)
 	roster_version += 1
 	return t
 
 
 func _remove(t: Tower) -> void:
 	towers.erase(t)
+	cooperation.refresh(towers)
 	roster_version += 1
 	if selected == t:
 		select(null)
@@ -561,36 +702,64 @@ func hire() -> bool:
 	if free.is_empty():
 		message.emit("빈 자리가 없습니다", UI.DANGER)
 		return false
-	var candidates := GameData.towers_of_grade(1)
-	var team := Save.hire_team()
+	if not recruit(free[0], Save.hire_team()):
+		return false
+	coins -= cost
+	hud_changed.emit()
+	return true
+
+
+## 유료 고용과 긴급 채용이 승급 정책, 통계, 배치 연출을 공유한다.
+func recruit(desk: Vector2i, team: String) -> bool:
+	var grade := 2 if has_policy("referral") and rng.randf() < Policies.REFERRAL_CHANCE else 1
+	var candidates := GameData.towers_of_grade(grade)
 	if team != "":
 		candidates = candidates.filter(func(id): return GameData.towers[id].team == team)
 	if candidates.is_empty():
 		message.emit("소환할 수 있는 직원이 없습니다", UI.DANGER)
 		return false
-	coins -= cost
-	tower_placed.emit(_place(pick_id(candidates), free[0]), false)
+	var recruited := _place(pick_id(candidates), desk)
+	tower_placed.emit(recruited, false)
+	if grade == 2:
+		session.max_grade = maxi(session.max_grade, grade)
+		floating.emit("2성 채용!", recruited.center(), UI.GOLD)
 	session.hires += 1
-	hud_changed.emit()
 	return true
 
 
-## 유물로 뽑을 특수 직원 id (배치 전 미리보기/리롤용)
+## 같은 유물은 다시 열어도 기존 후보를 보여 준다.
 func roll_special_id() -> String:
-	return pick_id(GameData.SPECIALS.keys())
+	if finished or relics <= 0:
+		return ""
+	if not GameData.SPECIALS.has(relic_candidate):
+		relic_candidate = pick_id(GameData.SPECIALS.keys())
+	return relic_candidate
+
+
+func reroll_special() -> bool:
+	if audit_week or finished or relics <= 0 or not GameData.SPECIALS.has(relic_candidate):
+		return false
+	var candidates := GameData.SPECIALS.keys()
+	candidates.erase(relic_candidate)
+	if candidates.is_empty() or not Save.spend_corp_card(Save.REROLL_CORP_COST):
+		return false
+	relic_candidate = pick_id(candidates)
+	hud_changed.emit()  # 정비 중 운영비 버튼에도 남은 법인카드 수를 반영한다.
+	return true
 
 
 ## 유물로 특수 직원을 배치하되 하단에 표시 중인 직원 선택은 유지한다.
 func place_special(special_id: String) -> bool:
 	if finished or relics <= 0:
 		return false
-	if not GameData.SPECIALS.has(special_id):
+	if special_id != relic_candidate or not GameData.SPECIALS.has(special_id):
 		return false
 	var free := _free_desks_preferred()
 	if free.is_empty():
 		message.emit("빈 자리가 없습니다", UI.DANGER)
 		return false
 	relics -= 1
+	relic_candidate = ""
 	var t := _place(special_id, free[0])
 	tower_placed.emit(t, true)
 	floating.emit("특수 직원!", t.center() + Vector2(0, -cell * 0.5), GameData.SPECIAL_COLOR)
@@ -605,7 +774,7 @@ func summon_special() -> void:
 
 ## 정비 중 법인카드로 코인 보너스. 정비당 1회
 func buy_rest_coin_bonus() -> bool:
-	if finished or not resting or rest_coin_used:
+	if audit_week or finished or not resting or rest_coin_used:
 		return false
 	if not Save.spend_corp_card(Save.REST_CORP_COST):
 		message.emit("법인카드가 부족합니다", UI.WARN)
@@ -619,13 +788,13 @@ func buy_rest_coin_bonus() -> bool:
 
 
 func can_offer_revive() -> bool:
-	return not finished and not revive_used and not revive_pending
+	return not audit_week and not finished and not revive_used and not revive_pending
 
 
 func _offer_or_end_defeat() -> void:
 	if finished or revive_pending:
 		return
-	if revive_used:
+	if revive_used or audit_week:
 		_end(false)
 		return
 	revive_pending = true
@@ -665,6 +834,8 @@ func _cull_enemies_to(keep: int) -> void:
 		var e: Enemy = list.pop_back()
 		if e == null or e.dead:
 			continue
+		if e.is_boss():
+			_record_boss(e, "제거")
 		e.dead = true
 		e.hp = 0
 		enemies.erase(e)
@@ -677,6 +848,14 @@ func _cull_enemies_to(keep: int) -> void:
 func _free_desks_preferred() -> Array:
 	var free: Array = _free_desks()
 	if free.is_empty():
+		return free
+	if audit_week:
+		# 선호 배치와 연출용 전역 난수는 주간 도전의 고용 순서에 영향을 주지 않는다.
+		for i in range(free.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp: Vector2i = free[i]
+			free[i] = free[j]
+			free[j] = tmp
 		return free
 	var preferred: Array = []
 	var rest: Array = free.duplicate()
@@ -711,6 +890,30 @@ func clear_desk_prefs() -> void:
 	message.emit("배치 슬롯 %d 저장을 지웠습니다" % slot, UI.MUTED)
 
 
+func boss_reach_count() -> int:
+	var count := 0
+	for t: Tower in towers:
+		count += int(t.reaches_boss_from(t.cell))
+	return count
+
+
+## 이동 가능한 자리에서 교환 상대의 사거리 변화까지 합산한다. 승진은 결과가 무작위라 제외한다.
+func boss_reach_delta(t: Tower, dest: Vector2i, other: Tower) -> int:
+	var change := int(t.reaches_boss_from(dest)) - int(t.reaches_boss_from(t.cell))
+	if other != null:
+		change += int(other.reaches_boss_from(t.cell)) - int(other.reaches_boss_from(dest))
+	return change
+
+
+func toggle_lock(t: Tower) -> void:
+	if finished or t == null or not towers.has(t):
+		return
+	t.locked = not t.locked
+	if selected == t:
+		select(t)
+	hud_changed.emit()
+
+
 ## 직원을 책상으로 옮긴다. 상대가 있으면 자리 교환 (상대는 등급/쿨 무관, 쿨 미소모).
 func reposition(t: Tower, dest: Vector2i) -> bool:
 	if finished or t == null or not t.can_reposition():
@@ -735,6 +938,7 @@ func reposition(t: Tower, dest: Vector2i) -> bool:
 		t.reposition_cd = cd
 		floating.emit("이동!", t.center() + Vector2(0, -cell * 0.5), UI.GOLD)
 		tower_placed.emit(t, false)
+	cooperation.refresh(towers)
 	if selected != null:
 		select(null)
 	hud_changed.emit()
@@ -778,7 +982,7 @@ func merge(dragged: Tower, target: Tower, select_result := true) -> void:
 func merge_pairs(grade: int, team := "") -> Array:
 	var by_id := {}
 	for t: Tower in towers:
-		if t.grade != grade or grade >= GameData.MAX_GRADE:
+		if t.locked or t.grade != grade or grade >= GameData.MAX_GRADE:
 			continue
 		if team != "" and t.team != team:
 			continue
@@ -832,7 +1036,8 @@ func merge_auto_pairs_count() -> int:
 
 
 static func sell_price(t: Tower) -> int:
-	return 50 * (1 << (t.grade - 1))
+	var doubled := not t.battle.policy_exit_used and t.battle.has_policy("exit")
+	return (100 if doubled else 50) * (1 << (t.grade - 1))
 
 
 static func trade_cost(t: Tower) -> int:
@@ -843,16 +1048,19 @@ static func trade_chance(t: Tower) -> float:
 	return TRADE_CHANCES[clampi(t.grade - 1, 0, TRADE_CHANCES.size() - 1)]
 
 
-## 신화와 특수 직원은 협상 대상이 아니다
+## 잠긴 직원, 신화와 특수 직원은 협상 대상이 아니다
 static func can_trade(t: Tower) -> bool:
-	return t.grade < GameData.MYTHIC_GRADE and not GameData.is_special(t.data)
+	return not t.locked and t.grade < GameData.MYTHIC_GRADE and not GameData.is_special(t.data)
 
 
 func sell(t: Tower) -> void:
-	if finished:
+	if finished or t.locked or not towers.has(t):
 		return
-	coins += sell_price(t)
-	floating.emit("+%d" % sell_price(t), t.center(), UI.GOLD)
+	var refund := sell_price(t)
+	if has_policy("exit"):
+		policy_exit_used = true
+	coins += refund
+	floating.emit("+%d" % refund, t.center(), UI.GOLD)
 	_remove(t)
 	hud_changed.emit()
 
@@ -870,7 +1078,7 @@ func trade(t: Tower) -> void:
 	coins -= cost
 	var c := t.cell
 	_remove(t)
-	if randf() < trade_chance(t):
+	if (rng.randf() if audit_week else randf()) < trade_chance(t):
 		var candidates := GameData.towers_of_grade(t.grade).filter(func(id): return id != t.id)
 		if candidates.is_empty():
 			candidates = GameData.towers_of_grade(t.grade)
@@ -890,7 +1098,7 @@ func mythic_for(t: Tower) -> String:
 	return GameData.mythic_of.get(t.id, "") if t != null else ""
 
 
-## 조합 재료마다 필드에서 쓸 직원 (없으면 null). t 자신은 재료로 쓰지 않는다
+## 같은 재료가 여러 명이면 잠기지 않은 직원을 먼저 쓴다.
 func recipe_towers(t: Tower) -> Array:
 	var mythic := mythic_for(t)
 	if mythic == "":
@@ -902,7 +1110,8 @@ func recipe_towers(t: Tower) -> Array:
 		for other: Tower in towers:
 			if other.id == need and not used.has(other):
 				found = other
-				break
+				if not other.locked:
+					break
 		if found:
 			used.append(found)
 		result.append(found)
@@ -911,30 +1120,49 @@ func recipe_towers(t: Tower) -> Array:
 
 func can_awaken(t: Tower) -> bool:
 	var parts := recipe_towers(t)
-	return not finished and not parts.is_empty() and not parts.has(null) and mythic_unlocked(t)
+	return not finished and towers.has(t) and not parts.is_empty() and not parts.has(null) and mythic_unlocked(t)
+
+
+func locked_for_awakening(t: Tower) -> Array:
+	var locked := []
+	if t.locked:
+		locked.append(t)
+	for part: Tower in recipe_towers(t):
+		if part != null and part.locked:
+			locked.append(part)
+	return locked
 
 
 ## 직원 관리에서 해금한 신화만 각성할 수 있다
 func mythic_unlocked(t: Tower) -> bool:
 	var mythic := mythic_for(t)
-	return mythic != "" and GameData.mythic_unlocked(Save.user, mythic)
+	return mythic != "" and (audit_week > 0 or GameData.mythic_unlocked(Save.user, mythic))
 
 
 ## 전설 t 와 재료를 써서 t 자리에 신화를 앉힌다
-func awaken(t: Tower) -> void:
-	if not can_awaken(t):
+func awaken(t: Tower, confirmed_locked := []) -> void:
+	if not can_awaken(t) or locked_for_awakening(t) != confirmed_locked:
 		return
 	var mythic := mythic_for(t)
 	var c := t.cell
-	for part: Tower in recipe_towers(t):
-		_remove(part)
+	var parts := recipe_towers(t)
+	var retained: Tower = null
+	if has_policy("venture") and rng.randf() < Policies.VENTURE_CHANCE:
+		retained = parts[rng.randi_range(0, parts.size() - 1)]
+	for part: Tower in parts:
+		if part == retained:
+			floating.emit("사내 벤처 / 잔류", part.center(), UI.GOLD)
+		else:
+			_remove(part)
 	_remove(t)
 	var m := _place(mythic, c)
+	m.locked = t.locked
 	session.max_grade = maxi(session.max_grade, m.grade)
 	session.mythics = int(session.mythics) + 1
+	var discovered := audit_week == 0 and Save.register_awakening(mythic)
 	tower_placed.emit(m, true)
 	mythic_born.emit(m)
-	floating.emit("신화 각성!", m.center() + Vector2(0, -cell * 0.5), GameData.grade_color(m.grade))
+	floating.emit("신화 첫 등록!" if discovered else "신화 각성!", m.center() + Vector2(0, -cell * 0.5), GameData.grade_color(m.grade))
 	select(m)
 	hud_changed.emit()
 
@@ -946,8 +1174,18 @@ func select(t: Tower) -> void:
 
 # ------------------------------------------------------------------ 팀 업그레이드
 
+func team_bonus_steps(team: String) -> int:
+	var steps: int = team_level.get(team, 1) - 1
+	if endless and not policy_history.is_empty():
+		var training := "train_" + team
+		for entry in policy_history:
+			if entry.id == training:
+				steps += 1
+	return steps
+
+
 func team_multiplier(team: String) -> float:
-	return 1.0 + 0.1 * (team_level.get(team, 1) - 1)
+	return 1.0 + 0.1 * team_bonus_steps(team)
 
 
 func upgrade_cost(team: String) -> int:
@@ -974,8 +1212,10 @@ func upgrade_team(team: String) -> bool:
 
 # ------------------------------------------------------------------ 재화 / 효과
 
-func add_coins(amount: int) -> void:
+func add_coins(amount: int, source_id := "") -> void:
 	coins += amount
+	if source_id != "":
+		staff_stats[source_id].coins += amount
 	hud_changed.emit()
 
 
@@ -985,14 +1225,15 @@ func floating_text(text: String, at: Vector2, color: Color) -> void:
 
 func on_skill_used(t: Tower) -> void:
 	session.skills += 1
+	staff_stats[t.id].skills += 1
 	skill_cast.emit(t)
 
 
 ## 투사체. sheet 가 null 이면 기본 공격 (team 모양, grade 가 높을수록 크게), 아니면 스킬 스프라이트 시트의 가운데 프레임
-func add_projectile(from: Vector2, target: Enemy, physical: float, magic: float, sheet, size: float, lifetime: float, team := "", grade := 1) -> void:
+func add_projectile(from: Vector2, target: Enemy, physical: float, magic: float, sheet, size: float, lifetime: float, team := "", grade := 1, source_id := "") -> void:
 	var life_time := maxf(0.2, lifetime)
 	projectiles.append({
-		"pos": from, "target": target, "physical": physical, "magic": magic,
+		"pos": from, "target": target, "physical": physical, "magic": magic, "source_id": source_id,
 		"sheet": sheet, "size": size, "life": life_time, "age": 0.0, "team": team, "grade": grade,
 		"speed": maxf(cell * 8.0, from.distance_to(target.pos) / (life_time * 0.8)),
 		"dir": (target.pos - from).normalized(),
@@ -1010,11 +1251,23 @@ func _update_projectiles(dt: float) -> void:
 		var step: float = p.speed * dt
 		if distance <= maxf(step, p.size * 0.5) or p.age >= p.life:
 			projectile_hit.emit(p)
-			target.damage(p.physical, p.magic)
+			target.damage(p.physical, p.magic, p.get("source_id", ""), p.sheet == null)
 			projectiles.erase(p)
 			continue
 		p.dir = (target.pos - p.pos).normalized()
 		p.pos += p.dir * step
+
+
+## 기본 공격이 실제로 준 마법 피해만 전파한다. 추가 피해는 재전파하지 않는다.
+func spread_magic(origin: Enemy, amount: float, source_id: String) -> void:
+	var nearby: Array[Enemy] = []
+	for e: Enemy in enemies:
+		if e != origin and can_target(e) and e.pos.distance_squared_to(origin.pos) <= cell * cell * 2.25:
+			nearby.append(e)
+			if nearby.size() == 3:
+				break
+	for e in nearby:
+		e.damage(0, amount * 0.25, source_id)
 
 
 ## 스킬 이펙트 애니메이션 (게임 시간 기준으로 재생/삭제)
@@ -1041,10 +1294,10 @@ func _update_effects(dt: float) -> void:
 # ------------------------------------------------------------------ 스케줄러 (게임 시간 기준)
 
 ## 저장 후에도 효과가 제때 끝나도록 콜백 대신 효과와 대상을 기록한다.
-func schedule_effect(kind: String, targets: Array, interval: float, a: float, b := 0.0, times := 1) -> void:
+func schedule_effect(kind: String, targets: Array, interval: float, a: float, b := 0.0, times := 1, source_id := "") -> void:
 	if times > 0:
 		_tasks.append({"left": interval, "interval": interval, "repeats": times,
-				"kind": kind, "targets": targets, "a": a, "b": b})
+				"kind": kind, "targets": targets, "a": a, "b": b, "source_id": source_id})
 
 
 func _run_tasks(dt: float) -> void:
@@ -1054,7 +1307,7 @@ func _run_tasks(dt: float) -> void:
 			for target in task.targets:
 				match task.kind:
 					"damage":
-						target.damage(task.a, task.b)
+						target.damage(task.a, task.b, task.get("source_id", ""))
 					"defense_ratio":
 						target.remove_defense_factor(Vector2(task.a, task.b))
 					"defense":  # 이전 버전에서 저장된 고정 감소 효과만 만료 처리
@@ -1077,7 +1330,7 @@ const ENDLESS_GOLD_PER_WAVE := 150
 func _gold_reward(p_won: bool) -> int:
 	if endless:
 		return wave_index * ENDLESS_GOLD_PER_WAVE
-	var reward := wave_index * 100 * (1 + 0.5 * (stage_id - 1))
+	var reward := wave_index * 100 * (1 + 0.5 * (StageDefs.number(stage_id) - 1))
 	return roundi(reward * 1.5 if p_won else reward)
 
 
@@ -1093,16 +1346,35 @@ func _end(p_won: bool) -> void:
 	effects.clear()
 	if p_won:
 		score += life * 50
-	var gold := _gold_reward(p_won)
+	var gold := 0 if audit_week else _gold_reward(p_won)
+	var previous_score := int(Save.user.get("best_scores", {}).get(str(stage_id), -1))
+	var audit_reward := 0
+	if audit_week:
+		previous_score = Weekly.best(audit_week)
+		score = Weekly.score(wave_index, p_won, life, _time, kills)
+		audit_reward = Weekly.record(audit_week, score, wave_index, p_won)
+		if score > previous_score:
+			Account.submit_weekly_rank(audit_week)
+	var previous_round := int(Save.user.get("round_best", 0))
+	if previous_round == 0 and previous_score < 0:
+		previous_round = -1
+	for e: Enemy in enemies:
+		if e.is_boss() and not e.dead:
+			_record_boss(e, "생존")
 	var new_record := endless and Save.record_endless_round(wave_index)
-	var first_clear := Save.record_stage_result(stage_id, p_won, score, gold)
+	var stars := 0
+	if p_won and not endless and not audit_week:
+		stars = 3 if life == MAX_LIFE else (2 if life >= 5 else 1)
+	var first_clear := false if audit_week else Save.record_stage_result(stage_id, p_won, score, gold, stars)
 	session.games = 1
 	session.wins = 1 if p_won else 0
 	if endless:
 		session.round = wave_index
 		# 최고 기록이 바뀌었거나 점수가 갱신됐을 수 있으니 랭킹을 올린다
 		Account.queue_submit_endless_rank()
-	var summary := {"kills": kills, "gold": gold, "score": score, "first_clear": first_clear,
+	var summary := {"kills": kills, "gold": gold, "score": score, "first_clear": first_clear, "stars": stars,
+			"previous_score": previous_score, "previous_round": previous_round, "audit_reward": audit_reward,
+			"staff": staff_stats, "bosses": boss_history, "partial_stats": partial_stats,
 			"wave": wave_index, "new_record": new_record, "seed": run_seed,
 			"merges": int(session.merges), "hires": int(session.hires),
 			"damage": int(session.damage), "mythics": int(session.mythics)}
@@ -1113,6 +1385,10 @@ func _end(p_won: bool) -> void:
 
 ## 이번 판 기록을 미션/업적에 반영하고 비운다 (끝났을 때, 또는 포기하고 나갈 때)
 func flush_session() -> void:
+	if audit_week or _results_recorded:
+		return
+	_results_recorded = true
+	Save.record_mythic_results(staff_stats)
 	Save.record_session(session)
 	session = NEW_SESSION.duplicate()
 
@@ -1127,7 +1403,7 @@ func set_speed(value: float) -> void:
 ## 보스방에 보스가 버티고 있는 동안에는 보스만 공격할 수 있다 (프레임마다 한 번 계산해 둔다)
 func _update_blocking() -> void:
 	boss_blocking = false
-	if has_boss_room:
+	if has_boss_room and not order_active.has("delegate"):
 		for e: Enemy in enemies:
 			if not e.dead and e.anchored:
 				boss_blocking = true

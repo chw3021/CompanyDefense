@@ -15,7 +15,7 @@ func _ready() -> void:
 	var art := UI.office(1, 160)
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(art)
-	_mascot = UI.icon(GameData.asset(GameData.towers["tower_hr1"].towerSpritePath), 128)
+	_mascot = UI.icon_texture(UI.Style.sprite(GameData.towers["tower_hr1"]), 128)
 	_mascot.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_mascot.offset_left = -148
 	_mascot.offset_top = -132
@@ -202,7 +202,7 @@ func _do_hobby() -> bool:
 	var card: Button = _cards[id].button
 	if Save.effect_quality() != Save.FX_ON:
 		return true
-	_mascot.texture = load(GameData.asset(GameData.towers["tower_%s1" % GameData.TEAMS[old % GameData.TEAMS.size()]].towerSpritePath))
+	_mascot.texture = UI.Style.sprite(GameData.towers["tower_%s1" % GameData.TEAMS[old % GameData.TEAMS.size()]])
 	UI.celebrate(_mascot)
 	var tw := card.create_tween()
 	for i in 2:

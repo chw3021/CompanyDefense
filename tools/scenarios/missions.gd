@@ -24,12 +24,48 @@ func _check_badges(daily: int, achievements: int) -> void:
 	assert(main._mission_badge.text == str(daily + achievements))
 
 
+func _check_daily_unlocks() -> void:
+	var user := {"max_cleared": 0, "towers": {}}
+	for i in 64:
+		user.name = "신입%d" % i
+		user.erase("daily")
+		var missions: Array = Missions.daily(user).missions
+		var ids := {}
+		for m in missions:
+			assert(m.id not in ["round", "mythic"])
+			ids[m.id] = true
+		assert(ids.size() == Missions.DAILY_COUNT)
+	# 당일 저장의 진행도, 수령, 광고 보상을 보존하고 잠긴 항목만 교체한다.
+	var played := {"id": "play", "progress": 1, "claimed": false}
+	var claimed := {"id": "boss", "progress": 2, "claimed": true, "ad_bonus": true}
+	var locked := {"id": "round", "progress": 0, "claimed": false}
+	user.daily = {"date": Missions.today(), "bonus_claimed": false, "missions": [played, claimed, locked]}
+	var fixed: Array = Missions.daily(user).missions
+	assert(is_same(fixed[0], played) and played.progress == 1)
+	assert(is_same(fixed[1], claimed) and claimed.claimed and claimed.ad_bonus)
+	assert(fixed[2].id not in ["play", "boss", "round", "mythic"])
+	assert(fixed[2].progress == 0 and not fixed[2].claimed)
+	var snapshot := fixed.duplicate(true)
+	user.max_cleared = 3
+	assert(Missions.daily(user).missions == snapshot)
+	var mythic := {"id": "mythic", "progress": 0, "claimed": false}
+	user.daily.missions = [locked, mythic, played]
+	fixed = Missions.daily(user).missions
+	assert(is_same(fixed[0], locked) and fixed[1].id != "mythic")
+	for id in GameData.tower_ids:
+		if GameData.towers[id].team == "dv":
+			user.towers[id] = GameData.MYTHIC_UNLOCK_LEVEL
+	user.daily.missions = [locked, mythic, played]
+	assert(is_same(Missions.daily(user).missions[1], mythic))
+
+
 func run(p_dev) -> void:
 	dev = p_dev
 	if ProjectSettings.get_setting("application/config/name") == "컴퍼니 디펜스" or not OS.is_debug_build():
 		push_error("앱 이름을 변경한 테스트 복사본에서만 실행하세요.")
 		get_tree().quit(1)
 		return
+	_check_daily_unlocks()
 	Save.reset()
 	Save.create_user("테스터")
 	Save.user.max_cleared = 2

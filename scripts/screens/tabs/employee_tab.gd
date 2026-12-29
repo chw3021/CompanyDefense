@@ -1,6 +1,8 @@
 # 직원 탭: 일반/특수/신화 카드, 레벨 업(일반만), 해금 현황
 extends VBoxContainer
 
+const MythicBook = preload("res://scripts/screens/mythic_book.gd")
+
 var main
 var _grid: GridContainer
 var _filter := ""
@@ -19,6 +21,10 @@ func _ready() -> void:
 	_sort_button.custom_minimum_size = Vector2(160, 72)
 	header.add_child(_sort_button)
 	add_child(header)
+	var book := UI.button("신화 인사기록부    %d / 9" % Save.user.mythic_book.size(), UI.PURPLE, MythicBook.open.bind(main if main else self), 26)
+	book.custom_minimum_size.y = 68
+	UI.decorate(book, "contract", 44)
+	add_child(book)
 	var filters := UI.hbox(8)
 	filters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for pair in [["", "전체"], ["hr", "인사"], ["dv", "개발"], ["sl", "영업"]]:
@@ -107,7 +113,7 @@ func _card(id: String) -> Control:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	var frame := UI.panel(Color(GameData.TEAM_COLORS[t.team]).lerp(Color.WHITE, 0.72), 16, 6)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var portrait := UI.icon(GameData.asset(t.towerSpritePath), 140)
+	var portrait := UI.icon_texture(UI.Style.sprite(t), 140)
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	frame.add_child(portrait)
 	var border := UI.box(Color(GameData.TEAM_COLORS[t.team]).lerp(Color.WHITE, 0.75), 17, 6)
@@ -164,7 +170,7 @@ func _open(id: String) -> void:
 
 	var top := UI.hbox(20)
 	var frame := UI.panel(Color(GameData.TEAM_COLORS[t.team]).lerp(Color.WHITE, 0.72), 18, 8)
-	var portrait := UI.icon(GameData.asset(t.towerSpritePath), 200)
+	var portrait := UI.icon_texture(UI.Style.sprite(t), 200)
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	frame.add_child(portrait)
 	# SD 캐릭터를 누르면 원래 일러스트를 크게 본다

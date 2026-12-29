@@ -4,6 +4,7 @@ extends Node
 signal cancel_holds
 
 const HoldButton = preload("res://scripts/ui/hold_button.gd")
+const Style = preload("res://scripts/screens/office_style.gd")
 
 const BG := Color("10203e")
 const PANEL := Color("192e50")
@@ -261,7 +262,7 @@ func endless_rest_option() -> VBoxContainer:
 	options.custom_minimum_size.x = 264
 	row.add_child(options)
 	box.add_child(row)
-	box.add_child(wrap_label("켜면 정기적으로, 또 보스 라운드 직전에 정비합니다. 상단 일시정지로도 배치를 바꿀 수 있습니다.", 22, MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	box.add_child(wrap_label("보스전 직전에 정비하고 10라운드마다 사내 정책 하나를 선택합니다. 자동 정비를 끄면 전투가 계속되며 정책 버튼에서 나중에 선택할 수 있습니다.", 22, MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	return box
 
 
@@ -319,13 +320,35 @@ func office(index: int, height: float) -> TextureRect:
 	var tile := AtlasTexture.new()
 	tile.atlas = preload("res://assets/menu/floors.png")
 	var h := tile.atlas.get_height() / 4.0
-	tile.region = Rect2(0, index * h + 3, tile.atlas.get_width(), h - 6)
+	tile.region = Rect2(0, (index % 4) * h + 3, tile.atlas.get_width(), h - 6)
 	tile.filter_clip = true
 	var art := icon_texture(tile, 0)
+	if index >= 4:
+		art.self_modulate = [Color("c9dfff"), Color("92dcee"), Color("ffcaaa"), Color("a9faea"), Color("ffbed8")][index - 4]
 	art.custom_minimum_size.y = height
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.clip_contents = true
 	return art
+
+
+## 숫자나 폰트 글리프에 의존하지 않는 근무지 별점 표시.
+func star_rating(count: int, diameter := 34.0) -> Control:
+	var stars := Control.new()
+	stars.custom_minimum_size = Vector2(diameter * 3.2, diameter)
+	stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stars.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stars.draw.connect(func():
+		for i in 3:
+			var c := Vector2((0.5 + i * 1.1) * diameter, diameter * 0.5)
+			var points := PackedVector2Array()
+			for j in 10:
+				var ray := Vector2.UP.rotated(j * PI / 5.0)
+				points.append(c + ray * diameter * (0.48 if j % 2 == 0 else 0.25))
+			stars.draw_colored_polygon(points, GOLD if i < count else Color("586786"))
+			points.append(points[0])
+			stars.draw_polyline(points, OUTLINE, 2, true))
+	return stars
 
 
 func heading(title: String, detail := "") -> HBoxContainer:
@@ -577,8 +600,6 @@ func backdrop(parent: Control, image_path: String, dim := 0.55) -> void:
 ## 로비 배경은 야간 사무실의 실루엣만 옅게 비춘다.
 func lobby_backdrop(parent: Control) -> void:
 	var grad := Gradient.new()
-	grad.set_color(0, Color("244572"))
-	grad.set_color(1, Color("101e38"))
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.fill_from = Vector2(0, 0)
@@ -594,8 +615,28 @@ func lobby_backdrop(parent: Control) -> void:
 	parent.add_child(sky)
 	var night := office(3, 0)
 	night.set_anchors_preset(Control.PRESET_FULL_RECT)
-	night.modulate.a = 0.12
 	parent.add_child(night)
+	var refresh := func():
+		var wall: String = Style.equipped().wall
+		if night.get_meta("wall", "") == wall:
+			return
+		night.set_meta("wall", wall)
+		var spec: Dictionary = Style.CATALOG.wall[wall]
+		grad.set_color(0, Color(spec.colors[0]))
+		grad.set_color(1, Color(spec.colors[1]))
+		var tile := night.texture as AtlasTexture
+		var r := tile.region
+		r.position.y = spec.art * tile.atlas.get_height() / 4.0 + 3
+		tile.region = r
+		night.modulate = Color(Color(spec.colors[2]), 0.12 if wall == Style.BASE else 0.32)
+		night.queue_redraw()
+	night.draw.connect(func():
+		if night.get_meta("wall", "") == "stellar":
+			for i in 55:
+				night.draw_circle(Vector2(i * 117 % 719, i * 317 % 1279), 2 + i % 3, Color.WHITE))
+	refresh.call()
+	Save.changed.connect(refresh)
+	night.tree_exiting.connect(func(): Save.changed.disconnect(refresh))
 
 
 func celebrate(target: Control) -> void:

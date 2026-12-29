@@ -102,7 +102,7 @@ func apply_rich_start() -> void:
 	user.gold = maxi(user.gold, RICH_GOLD)
 	user.time = MAX_TIME
 	user.corp_card = maxi(int(user.get("corp_card", 0)), 99)
-	user.max_cleared = maxi(user.max_cleared, StageDefs.COUNT - 1)
+	user.max_cleared = maxi(user.max_cleared, StageDefs.CAMPAIGN.size())
 	for id in user.towers:
 		user.towers[id] = GameData.MAX_TOWER_LEVEL
 
@@ -130,9 +130,20 @@ func reset() -> void:
 
 ## 데이터에 새 직원/취미/장비가 추가되었으면 채우고, 사라진 직원은 지운다
 func _normalize() -> void:
-	for key in ["towers", "hobbies", "equipment", "best_scores", "desk_prefs"]:
+	for key in ["towers", "hobbies", "equipment", "best_scores", "desk_prefs", "mythic_book"]:
 		if not user.has(key) or typeof(user[key]) != TYPE_DICTIONARY:
 			user[key] = {}
+	for id in user.mythic_book.keys():
+		var row = user.mythic_book[id]
+		if id not in GameData.MYTHICS or not row is Dictionary or int(row.get("count", 0)) < 1:
+			user.mythic_book.erase(id)
+			continue
+		for field in ["count", "kills", "damage"]:
+			row[field] = maxi(0, int(row.get(field, 0)))
+	if user.get("mythic_goal", "") not in GameData.MYTHICS:
+		user.mythic_goal = ""
+	if not has_frame(user.get("frame", "")):
+		user.frame = ""
 	if not user.has("mails"):
 		user["mails"] = []
 	for id in GameData.tower_ids:
@@ -158,6 +169,16 @@ func _normalize() -> void:
 		user["equipment_version"] = 2
 	for key in ["gold", "time", "corp_card", "last_refill", "max_cleared", "round_best", "high_score", "games_played", "games_won", "last_reward_ad_at"]:
 		user[key] = int(user.get(key, 0))
+	if not user.get("stage_stars") is Dictionary:
+		# 기존 저장에 남은 목숨은 없으므로 과거에 완료한 세 근무지는 별 하나씩만 인정한다.
+		user.stage_stars = {}
+		for i in clampi(user.max_cleared, 0, 3):
+			user.stage_stars[str(StageDefs.CAMPAIGN[i])] = 1
+	for id in user.stage_stars.keys():
+		if str(id).to_int() not in StageDefs.CAMPAIGN:
+			user.stage_stars.erase(id)
+		else:
+			user.stage_stars[id] = clampi(int(user.stage_stars[id]), 0, 3)
 	# 기존 세이브에 법인카드 시드 지급 (한 번만)
 	if int(user.get("corp_card_seeded", 0)) < 1:
 		user.corp_card = maxi(int(user.corp_card), START_CORP_CARDS)
@@ -166,6 +187,42 @@ func _normalize() -> void:
 		user["name"] = DEFAULT_NAME
 	user["ads_removed"] = bool(user.get("ads_removed", false))
 	_normalize_pass()
+
+
+## 실제 각성만 인사기록부에 남긴다. 해금이나 이어하기의 직원 복원은 제외한다.
+func register_awakening(id: String) -> bool:
+	if not has_user() or id not in GameData.MYTHICS:
+		return false
+	if not user.has("mythic_book"):
+		user.mythic_book = {}
+	var first: bool = not user.mythic_book.has(id)
+	if first:
+		user.mythic_book[id] = {"count": 0, "kills": 0, "damage": 0}
+	user.mythic_book[id].count += 1
+	return first
+
+
+func record_mythic_results(staff: Dictionary) -> void:
+	for id in user.get("mythic_book", {}):
+		if staff.has(id):
+			var entry: Dictionary = user.mythic_book[id]
+			entry.kills += int(staff[id].kills)
+			entry.damage = maxi(entry.damage, int(staff[id].damage))
+
+
+func has_frame(team: String) -> bool:
+	if team not in GameData.TEAMS:
+		return false
+	for id in GameData.MYTHICS:
+		if GameData.towers[id].team == team and not user.get("mythic_book", {}).has(id):
+			return false
+	return true
+
+
+func set_mythic_goal(id: String) -> void:
+	if has_user() and (id.is_empty() or id in GameData.MYTHICS):
+		user.mythic_goal = id
+		save()
 
 
 # ------------------------------------------------------------------ 재화
@@ -536,7 +593,7 @@ func delete_claimed_mails() -> void:
 # ------------------------------------------------------------------ 스테이지 결과
 
 ## 결과 반영. 이번에 처음 클리어했으면 true
-func record_stage_result(stage_id: int, won: bool, score: int, gold_reward: int) -> bool:
+func record_stage_result(stage_id: int, won: bool, score: int, gold_reward: int, stars := 1) -> bool:
 	if user.is_empty():
 		return false
 	user.games_played += 1
@@ -546,16 +603,20 @@ func record_stage_result(stage_id: int, won: bool, score: int, gold_reward: int)
 		user.best_scores[key] = score
 	user.high_score = maxi(user.high_score, score)
 	var first_clear := false
-	if won:
+	if won and stage_id in StageDefs.CAMPAIGN:
 		user.games_won += 1
 		if user.time < MAX_TIME:
 			user.time += 1
-		if stage_id > user.max_cleared:
-			user.max_cleared = stage_id
+		if not user.has("stage_stars"):
+			user.stage_stars = {}
+		user.stage_stars[key] = maxi(stars_for(stage_id), clampi(stars, 1, 3))
+		var n := StageDefs.number(stage_id)
+		if n > user.max_cleared:
+			user.max_cleared = n
 			first_clear = true
-			send_mail("스테이지 %d 첫 클리어 보상" % stage_id,
-					"스테이지 %d을(를) 처음으로 클리어했습니다!\n보너스를 받아가세요." % stage_id,
-					300 * stage_id, 2)
+			send_mail("스테이지 %d 첫 클리어 보상" % n,
+					"%s 첫 클리어를 축하합니다!\n보너스를 받아가세요." % StageDefs.STAGES[stage_id].name,
+					300 * n, 2)
 	add_pass_xp(PassDefs.XP_PLAY + (PassDefs.XP_WIN if won else 0), false)
 	save()
 	return first_clear
@@ -689,7 +750,22 @@ func achievement_ad_done(a: Dictionary, tier_index: int) -> bool:
 
 
 func is_stage_unlocked(stage_id: int) -> bool:
-	return has_user() and stage_id <= user.max_cleared + 1
+	if not has_user() or not StageDefs.STAGES.has(stage_id):
+		return false
+	if stage_id == StageDefs.ENDLESS_ID:
+		return user.max_cleared >= 3
+	return StageDefs.number(stage_id) <= user.max_cleared + 1
+
+
+func stars_for(id: int) -> int:
+	return int(user.get("stage_stars", {}).get(str(id), 0))
+
+
+func total_stars() -> int:
+	var total := 0
+	for id in StageDefs.CAMPAIGN:
+		total += stars_for(id)
+	return total
 
 
 func set_user_name(user_name: String) -> void:

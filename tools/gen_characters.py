@@ -665,7 +665,7 @@ def floating(R, spec):
     return s
 
 
-def character(spec, R):
+def character_layers(spec, R):
     sw = R["sw"]
     hx, hy, hs = R["head"]
     head_sw = sw / hs
@@ -697,8 +697,12 @@ def character(spec, R):
         s += prop_svg(p, R, hands, spec)
     s.append(group(head_front(spec, head_sw, R["long"]), hx, hy, hs))
     s += floating(R, spec)
+    return "".join(s)
+
+
+def character(spec, R):
     W, H = R["W"], R["H"]
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="128" height="128">' + "".join(s) + "</svg>\n"
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="128" height="128">' + character_layers(spec, R) + "</svg>\n"
 
 
 # ------------------------------------------------------------------ 직원 목록 (예전 그림의 머리, 옷, 소품을 따른다)

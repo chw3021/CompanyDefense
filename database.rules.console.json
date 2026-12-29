@@ -1,22 +1,40 @@
 {
-  "saves": {
-    "$uid": {
-      ".read": "auth != null && auth.uid == $uid",
-      ".write": "auth != null && auth.uid == $uid"
-    }
-  },
-  "names": {
-    ".read": "auth != null",
-    "$key": {
-      ".write": "auth != null && (!data.exists() || data.val() == auth.uid)"
-    }
-  },
-  "leaderboards": {
-    "endless": {
-      ".read": "auth != null",
+  "rules": {
+    "saves": {
       "$uid": {
-        ".write": "auth != null && auth.uid == $uid",
-        ".validate": "newData.hasChildren(['name', 'rounds', 'score', 'updated']) && newData.child('rounds').isNumber() && newData.child('score').isNumber() && newData.child('updated').isNumber() && newData.child('name').isString()"
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
+    "names": {
+      "$key": {
+        ".read": "auth != null",
+        ".write": "auth != null && (data.exists() ? data.val() === auth.uid : newData.val() === auth.uid)",
+        ".validate": "newData.isString()"
+      }
+    },
+    "leaderboards": {
+      "weekly": {
+        "$week": {
+          ".read": "auth != null",
+          ".indexOn": ["score"],
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && newData.exists()",
+            ".validate": "newData.hasChildren(['name', 'score', 'week', 'updated']) && newData.child('week').isNumber() && $week == 'w' + newData.child('week').val() && newData.child('week').val() * 604800000 + 313200000 <= now && now < newData.child('week').val() * 604800000 + 918000000 && (!data.exists() || newData.child('score').val() >= data.child('score').val())",
+            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 10" },
+            "score": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 12899999 && newData.val() % 1 == 0" },
+            "week": { ".validate": "newData.isNumber() && newData.val() % 1 == 0" },
+            "updated": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        }
+      },
+      "endless": {
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && auth.uid == $uid",
+          ".validate": "newData.hasChildren(['name', 'rounds', 'score', 'updated']) && newData.child('rounds').isNumber() && newData.child('score').isNumber() && newData.child('updated').isNumber() && newData.child('name').isString()"
+        }
       }
     }
   }

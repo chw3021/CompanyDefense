@@ -33,6 +33,26 @@ func run(p_dev) -> void:
 	await _shot("relic_01_button")
 
 	dev.say("relic button visible: %s" % ("OK" if screen._relic_button.is_visible_in_tree() else "FAILED"))
+	screen._relic_button.pressed.emit()
+	var candidate := battle.relic_candidate
+	var state := battle.rng.state
+	var cards := Save.corp_card()
+	assert(GameData.SPECIALS.has(candidate) and dev.press("취소"))
+	await dev.wait(0.25)
+	screen._relic_button.pressed.emit()
+	assert(battle.relic_candidate == candidate and battle.rng.state == state)
+	assert(battle.relics == 1 and Save.corp_card() == cards)
+	Save.user.corp_card = 0
+	assert(dev.press("다시 뽑기"))
+	assert(battle.relic_candidate == candidate and battle.rng.state == state)
+	Save.user.corp_card = cards
+	assert(dev.press("다시 뽑기"))
+	assert(Save.corp_card() == cards - Save.REROLL_CORP_COST and battle.relics == 1)
+	assert(battle.relic_candidate != candidate and not battle.place_special(candidate))
+	candidate = battle.relic_candidate
+	state = battle.rng.state
+	assert(dev.press("취소"))
+	await dev.wait(0.25)
 	var original: Tower = battle.towers.front()
 	for selected in [null, original]:
 		if selected != null:
@@ -42,9 +62,13 @@ func run(p_dev) -> void:
 		var before := battle.towers.size()
 		screen._relic_button.pressed.emit()
 		await dev.wait(0.25)
+		if selected == null:
+			assert(battle.relic_candidate == candidate and battle.rng.state == state)
+		var preview := battle.relic_candidate
 		dev.press("배치하기")
 		await dev.wait(0.3)
 		var special: Tower = battle.towers.back()
+		assert(special.id == preview and battle.relic_candidate.is_empty() and battle.relics == 0)
 		var placed := (battle.towers.size() == before + 1
 				and GameData.is_special(special.data) and battle.relics == 0)
 		dev.say("summon special: %s" % ("OK " + special.name if placed else "FAILED"))

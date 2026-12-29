@@ -2,7 +2,10 @@
 class_name StageTab
 extends VBoxContainer
 
-const DIFFICULTY_COLORS := {"쉬움": Color("3ccf5a"), "보통": Color("ffb22e"), "어려움": Color("ff5a5a"), "무한": Color("a66bff")}
+const WeeklyView = preload("res://scripts/screens/weekly_view.gd")
+const StyleView = preload("res://scripts/screens/style_view.gd")
+const DIFFICULTY_COLORS := {"쉬움": Color("3ccf5a"), "보통": Color("ffb22e"), "어려움": Color("ff5a5a"), "무한": Color("a66bff"),
+	"도전": Color("fd9254"), "극한": Color("ee5984"), "최종": Color("e25252")}
 const RANK_SHOW_MAX := 50
 
 var main
@@ -11,11 +14,24 @@ var main
 func _ready() -> void:
 	add_theme_constant_override("separation", 16)
 	var header := UI.heading("오늘의 근무지")
+	header.add_child(UI.label("별 %d / 24" % Save.total_stars(), 24, UI.GOLD))
 	var rank_btn := UI.button("무한 랭킹", UI.GOLD, func(): open_endless_ranking(main if main else self), 24)
 	rank_btn.custom_minimum_size = Vector2(190, 70)
 	UI.decorate(rank_btn, "cup", 38)
 	header.add_child(rank_btn)
 	add_child(header)
+	var extra := UI.hbox(10)
+	var weekly := UI.button("주간 특별 감사", UI.PURPLE, WeeklyView.open.bind(main if main else self), 26)
+	UI.decorate(weekly, "mission", 42)
+	weekly.custom_minimum_size.y = 70
+	weekly.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	extra.add_child(weekly)
+	var styles := UI.button("사무실 꾸미기", UI.CARD_HI, StyleView.open.bind(main if main else self), 26)
+	UI.decorate(styles, "office", 42)
+	styles.custom_minimum_size.y = 70
+	styles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	extra.add_child(styles)
+	add_child(extra)
 	var run := EndlessRun.read()
 	if not run.is_empty():
 		var resume := UI.button("무한 야근 이어하기  (%d라운드)" % (run.wave_index + 1), UI.SUCCESS, _resume_run, 28)
@@ -23,7 +39,9 @@ func _ready() -> void:
 		add_child(resume)
 	var list := UI.vbox(14)
 	add_child(UI.scroll(list))
-	for id in range(1, StageDefs.COUNT + 1):
+	var order := StageDefs.CAMPAIGN.duplicate()
+	order.insert(3, StageDefs.ENDLESS_ID)
+	for id in order:
 		list.add_child(_stage_card(id))
 	list.add_child(_mascots())
 
@@ -48,7 +66,10 @@ func _mascots() -> Control:
 	box.add_child(row)
 	for i in GameData.TEAMS.size():
 		var data: Dictionary = GameData.towers["tower_%s1" % GameData.TEAMS[i]]
-		var pic := UI.icon(GameData.asset(data.towerSpritePath), 106)
+		var pic := UI.icon_texture(UI.Style.sprite(data), 106)
+		var update := func(): pic.texture = UI.Style.sprite(data)
+		Save.changed.connect(update)
+		pic.tree_exiting.connect(func(): Save.changed.disconnect(update))
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(pic)
 		# 서로 엇갈려 통통 튄다
@@ -65,8 +86,9 @@ func _mascots() -> Control:
 func _stage_card(id: int) -> Control:
 	var s: Dictionary = StageDefs.STAGES[id]
 	var unlocked := Save.is_stage_unlocked(id)
-	var cleared: bool = id <= Save.user.max_cleared
-	var featured := id == mini(Save.user.max_cleared + 1, StageDefs.COUNT)
+	var n := StageDefs.number(id)
+	var cleared: bool = n > 0 and n <= Save.user.max_cleared
+	var featured: bool = (n == Save.user.max_cleared + 1) or (n == 0 and Save.user.max_cleared >= StageDefs.CAMPAIGN.size())
 	var bg := UI.CARD.lerp(UI.PRIMARY, 0.28) if featured else UI.CARD
 	var parts := UI.card_button(bg, _open_stage.bind(id))
 	var b: Button = parts[0]
@@ -87,22 +109,23 @@ func _stage_card(id: int) -> Control:
 	desc.alignment = BoxContainer.ALIGNMENT_CENTER
 	desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(desc)
-	var title := UI.label("%02d   %s" % [id, s.name], 36 if featured else 31, UI.TEXT if unlocked else UI.MUTED)
+	var title := UI.label("%02d   %s" % [n, s.name] if n else s.name, 36 if featured else 31, UI.TEXT if unlocked else UI.MUTED)
 	desc.add_child(title)
 	var chips := UI.hbox(7)
 	desc.add_child(chips)
 	chips.add_child(_chip(s.difficulty, DIFFICULTY_COLORS[s.difficulty]))
 	chips.add_child(_chip("무한 라운드" if StageDefs.is_endless(id) else "웨이브 %d" % s.waves.size(), UI.PANEL))
-	if cleared and not StageDefs.is_endless(id):
-		chips.add_child(_chip("완료", UI.SUCCESS))
-	var detail := "첫 완료 보상  /  골드 %d  /  시간 2" % (300 * id)
+	if n:
+		chips.add_child(UI.star_rating(Save.stars_for(id), 28.0))
+	var detail := "첫 완료 보상  /  골드 %d  /  시간 2" % (300 * n)
 	if not unlocked:
-		detail = "%s 완료 후 개방" % StageDefs.STAGES[id - 1].name
+		var required: int = StageDefs.CAMPAIGN[n - 2] if n else 3
+		detail = "%s 완료 후 개방" % StageDefs.STAGES[required].name
 	elif StageDefs.is_endless(id):
 		detail = "최고 %d라운드  /  적 100마리 누적 시 종료" % Save.user.round_best
 	elif cleared:
 		detail = "최고 점수 %d" % Save.user.best_scores.get(str(id), 0)
-	desc.add_child(UI.label(detail, 23, UI.GOLD if unlocked else UI.MUTED))
+	desc.add_child(UI.wrap_label(detail, 23, UI.GOLD if unlocked else UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	if unlocked:
 		var play := UI.panel(UI.SUCCESS if featured else UI.CARD_HI, 32, 14)
 		play.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -157,8 +180,13 @@ func _open_new_stage(id: int) -> void:
 	else:
 		var def: Dictionary = StageDefs.STAGES[id]
 		body.add_child(UI.wrap_label("%s  /  웨이브 %d  /  시작 코인 %d" % [def.difficulty, def.waves.size(), int(def.start_coins) + GameData.start_coin_bonus(Save.user)], 26, UI.GOLD))
-		if id > Save.user.max_cleared:
-			body.add_child(UI.wrap_label("첫 완료 시 골드 %d와 시간 2를 메일로 지급합니다." % (300 * id), 23))
+		if def.has("brief"):
+			body.add_child(UI.wrap_label(def.brief, 24, UI.TEXT))
+		body.add_child(UI.star_rating(Save.stars_for(id), 42.0))
+		body.add_child(UI.wrap_label("별 1개 클리어  /  2개 목숨 5 이상  /  3개 무손실", 23))
+		if StageDefs.number(id) > Save.user.max_cleared:
+			body.add_child(UI.wrap_label("첫 완료 시 골드 %d와 시간 2를 메일로 지급합니다." % (300 * StageDefs.number(id)), 23))
+	body.add_child(Battle.Orders.loadout_button(main if main else self))
 	var ctx := {}
 	var start := UI.button("바로 시작", UI.PRIMARY, func():
 		UI.close_modal(ctx.modal)

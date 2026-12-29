@@ -4,10 +4,12 @@ class_name BattleView
 extends Node2D
 
 signal boss_preview_pressed(type_id: String)  # 보스방 실루엣 클릭
+signal boss_move_preview_changed
 
 const FRAME := 128
 const EFFECT_FPS := 20.0
 const EFFECT_MAX_FRAMES := 25
+const CHAIR_COLORS := [Color("ffcf56"), Color("65eaff"), Color("ff7294")]
 
 # 층별 카펫, 이동 통로, 통로 테두리의 색상
 const FLOORS := [
@@ -15,8 +17,15 @@ const FLOORS := [
 	["75b4a8", "dcf9e7", "39b3a0"],
 	["ba8a73", "ffe1b4", "ffaf62"],
 	["303d66", "6874ae", "9b99fa"],
+	["677eba", "e2eaff", "89b9ff"],
+	["214764", "92d9ed", "46c6cd"],
+	["986855", "ffe1bf", "ffac61"],
+	["4c647a", "c8f4e6", "7dd1c1"],
+	["53385e", "eccddb", "edb660"],
 ]
 const BOOST_ICON := preload("res://assets/ui/boost.svg")
+const LOCK_ICON := preload("res://assets/ui/lock.svg")
+const RECOMMENDED := Color("56ffaf")
 const FLOW := Color(0.14, 0.29, 0.45, 0.38)
 
 var battle: Battle
@@ -39,6 +48,10 @@ var _frame_counts := {}   # sheet path -> 프레임 수
 var _boxes := {}          # 스타일박스 캐시: 색 -> {반지름 * 64 + 테두리 -> StyleBoxTexture}
 var _shapes := {}         # 미리 만든 흰색 도형 이미지 (원, 둥근 박스, 발판 고리, 별)
 var _path_cells := {}     # Vector2i -> true
+var _look := {}
+var _uniforms := {}
+var _desks := []
+var _second_lane := {}
 var _effect_alpha := 0.75  # 스킬 이펙트 불투명도 (설정값)
 var _fx_quality := Save.FX_ON  # on / min / off (런타임에 바꿀 수 있다)
 
@@ -59,6 +72,18 @@ var _drag_occupied := {}
 
 func setup(p_battle: Battle) -> void:
 	battle = p_battle
+	_look = UI.Style.equipped()
+	_desks = UI.Style.palette("desk", _look.desk)
+	if battle.def.get("parallel", false):
+		var route: Array = battle.routes[1]
+		var point := battle.cell_at(route.front())
+		_second_lane[point] = true
+		for waypoint: Vector2 in route:
+			var end := battle.cell_at(waypoint)
+			var step := (end - point).sign()
+			while point != end:
+				point += step
+				_second_lane[point] = true
 	map_size = battle.cell * 10
 	_font = load("res://fonts/Jua-Regular.ttf")
 	_enemy_tex = load("res://assets/enemy/printer.png")
@@ -208,7 +233,7 @@ func _text(at: Vector2, text: String, size: int, color := Color.WHITE) -> void:
 func _draw() -> void:
 	ci = self
 	var c := battle.cell
-	var palette: Array = FLOORS[battle.stage_id - 1]
+	var palette: Array = UI.Style.palette("floor", _look.floor, FLOORS[battle.stage_id - 1])
 	var floor_a := Color(palette[0])
 	var lane := Color(palette[1])
 	var trim_color := Color(palette[2])
@@ -216,6 +241,17 @@ func _draw() -> void:
 	for row in 10:
 		for col in 10:
 			draw_rect(Rect2(col * c, row * c, c, c), floor_a if (row + col) % 2 == 0 else floor_b)
+			if _look.floor == "stellar":
+				_star(Vector2(col * c + 6, row * c + 5), 4 + (row + col) % 4, Color("a4aff6"))
+			elif _look.floor == "sand":
+				draw_line(Vector2(col, row) * c, Vector2(col + 1, row) * c, floor_a.darkened(0.24), 2)
+			if battle.map[row][col] < 0:
+				var at := battle.cell_center(Vector2i(col, row))
+				var stroke := Color(UI.OUTLINE, 0.30)
+				var d := Vector2.ONE * c * 0.11
+				ci.draw_line(at - d, at + d, stroke, 4)
+				d.y *= -1
+				ci.draw_line(at - d, at + d, stroke, 4)
 	# 통로: 진한 외곽선을 먼저 크게 깔고, 노란 테두리 띠, 크림색 카펫 순서로 덮는다
 	for cell: Vector2i in _path_cells:
 		draw_rect(Rect2(cell.x * c, cell.y * c, c, c).grow(5), UI.OUTLINE)
@@ -229,11 +265,18 @@ func _draw() -> void:
 		var right := 0.0 if _path_cells.has(cell + Vector2i.RIGHT) else trim
 		var up := 0.0 if _path_cells.has(cell + Vector2i.UP) else trim
 		var down := 0.0 if _path_cells.has(cell + Vector2i.DOWN) else trim
-		draw_rect(Rect2(r.position.x + left, r.position.y + up, c - left - right, c - up - down), lane)
+		var carpet := lane.lerp(Color("ffd793"), 0.70) if _second_lane.has(cell) else lane
+		draw_rect(Rect2(r.position.x + left, r.position.y + up, c - left - right, c - up - down), carpet)
 	# 빈자리는 바닥에 살짝 들어간 홈으로만 표시한다. 직원의 불투명한 발판이 홈을 덮는다.
 	for cell: Vector2i in battle.desk_cells:
 		var at := battle.cell_center(cell)
 		var slot := Rect2(at - Vector2.ONE * c * 0.40, Vector2.ONE * c * 0.80)
+		if not _desks.is_empty():
+			_rounded(slot, Color(_desks[0]), 9)
+			_rounded(slot.grow(-4), Color(_desks[2]).darkened(0.22), 7)
+			_rounded(Rect2(slot.position + Vector2(5, 5), Vector2(slot.size.x - 10, slot.size.y * 0.58)), Color(_desks[1]).darkened(0.15), 6)
+			_rounded(Rect2(at + Vector2(-9, c * 0.18), Vector2(18, 5)), Color(_desks[0]), 2)
+			continue
 		_rounded(Rect2(slot.position + Vector2(0, 2), slot.size), floor_a.lightened(0.14), 10)
 		_rounded(slot, floor_a.darkened(0.26), 10)
 		_rounded(Rect2(slot.position + Vector2(2, 4), slot.size - Vector2(4, 6)), floor_a.darkened(0.12), 8)
@@ -244,10 +287,14 @@ func _draw() -> void:
 		for cell: Vector2i in battle.boss_cells:
 			room = room.merge(Rect2(cell.x * c, cell.y * c, c, c))
 		room = room.grow(-c * 0.06)
-		_rounded(room, Color("5a2430"), 14)
-		_rounded(room.grow(-c * 0.12), Color("7a3040"), 10)
-		_outline(room, Color(UI.DANGER, 0.7), 14, 3)
-		_text(room.get_center() + Vector2(0, c * 0.62), "회의실", int(c * 0.30), Color(1, 0.8, 0.8, 0.8))
+		var carpet := UI.Style.palette("room", _look.room)
+		_rounded(room, Color(carpet[0]), 14)
+		_rounded(room.grow(-c * 0.12), Color(carpet[1]), 10)
+		_outline(room, Color(Color(carpet[2]), 0.9), 14, 3)
+		if _look.room != "default":
+			for side in [-1, 1]:
+				_star(room.get_center() + Vector2(c * 0.67 * side, -c * 0.67), 10, Color(carpet[2]))
+		_text(room.get_center() + Vector2(0, c * 0.62), "회의실", int(c * 0.30), Color(carpet[2]).lightened(0.46))
 
 
 # ------------------------------------------------------------------ 동적 레이어
@@ -274,6 +321,8 @@ func _draw_dynamic() -> void:
 		_draw_range(battle.selected)
 	for t: Tower in battle.towers:
 		_draw_tower(t)
+	if battle.selected and not _dragging and not battle.finished:
+		_draw_cooperation(battle.selected)
 	for e: Enemy in battle.enemies:
 		_draw_enemy(e)
 	for p in battle.projectiles:
@@ -306,8 +355,24 @@ func _draw_dynamic() -> void:
 
 
 ## 통로 위를 흐르는 작은 화살표로 적의 진행 방향을 보여 준다
+func _draw_cooperation(t: Tower) -> void:
+	var partners: Dictionary = battle.cooperation.links.get(t, {})
+	for id in partners:
+		var color := UI.GOLD if id == "board" else Color("55ffcc")
+		for other: Tower in partners[id]:
+			var edge := t.center().direction_to(other.center()) * battle.cell * 0.29
+			ci.draw_line(t.center() + edge, other.center() - edge, Color(UI.BG, 0.88), 10)
+			ci.draw_line(t.center() + edge, other.center() - edge, color, 5)
+			_disc(other.center() - edge, 5, color)
+			_outline(Rect2(other.center() - Vector2.ONE * battle.cell * 0.5, Vector2.ONE * battle.cell).grow(-3), color, 12, 4)
+
+
 func _draw_flow() -> void:
-	var path := battle.path
+	for path in battle.routes:
+		_draw_route(path)
+
+
+func _draw_route(path: Array) -> void:
 	var spacing := battle.cell * 1.45
 	var offset := fmod(Time.get_ticks_msec() / 1000.0 * battle.cell * 0.8, spacing)
 	var s := battle.cell * 0.14
@@ -325,7 +390,7 @@ func _draw_flow() -> void:
 			ci.draw_colored_polygon(PackedVector2Array([p + dir * s, p - dir * s * 0.6 + side * s, p - dir * s * 0.6 - side * s]), FLOW)
 			d += spacing
 	_draw_marker(path[0], UI.SUCCESS, "입구")
-	if not battle.loop:
+	if not battle.loop and (path == battle.path or path.back() != battle.path.back()):
 		_draw_marker(path[path.size() - 1], UI.DANGER, "출구")
 
 
@@ -343,6 +408,7 @@ func _draw_merge_targets(src: Tower) -> void:
 	var c := battle.cell
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 120.0)
 	var moving := _dragging and src.can_reposition()
+	var planning := moving and battle.has_boss_room and battle.setup_frozen()
 	_drag_occupied.clear()
 	for t: Tower in battle.towers:
 		if moving:
@@ -352,7 +418,10 @@ func _draw_merge_targets(src: Tower) -> void:
 			_outline(r, Color(UI.GOLD, 0.6 + 0.4 * pulse), 12, 5)
 		elif moving and t != src:
 			var swap := Rect2(Vector2(t.cell) * c, Vector2.ONE * c).grow(-2)
-			_outline(swap, Color(Color("c89bff"), 0.75 + 0.25 * pulse), 11, 4)
+			if planning and battle.boss_reach_delta(src, t.cell, t) > 0:
+				_outline(swap, RECOMMENDED, 11, 6)
+			else:
+				_outline(swap, Color(Color("c89bff"), 0.75 + 0.25 * pulse), 11, 4)
 	if not moving:
 		return
 	# 드래그 중에만 빈자리에 +를 표시한다. 칸마다 직원 전체를 다시 찾지 않는다.
@@ -362,22 +431,36 @@ func _draw_merge_targets(src: Tower) -> void:
 			continue
 		var at := battle.cell_center(cell)
 		var slot := Rect2(at - Vector2.ONE * c * 0.40, Vector2.ONE * c * 0.80)
-		_outline(slot, mint, 10, 3)
-		ci.draw_rect(Rect2(at - Vector2(10, 2), Vector2(20, 4)), mint)
-		ci.draw_rect(Rect2(at - Vector2(2, 10), Vector2(4, 20)), mint)
+		var better := planning and battle.boss_reach_delta(src, cell, null) > 0
+		var color := RECOMMENDED if better else (Color(1, 1, 1, 0.55) if planning else mint)
+		if better:
+			_rounded(slot, Color(RECOMMENDED, 0.25), 10)
+		_outline(slot, color, 10, 6 if better else 3)
+		ci.draw_rect(Rect2(at - Vector2(10, 2), Vector2(20, 4)), color)
+		ci.draw_rect(Rect2(at - Vector2(2, 10), Vector2(4, 20)), color)
 
 
 func _draw_range(t: Tower) -> void:
 	var color: Color = GameData.TEAM_COLORS[t.team]
-	_disc(t.center(), t.range_px, Color(color, 0.12))
-	ci.draw_arc(t.center(), t.range_px, 0, TAU, 64, Color(color, 0.8), 3, true)
+	var at := t.center()
+	if battle.has_boss_room and battle.setup_frozen() and _hover_desk.x >= 0:
+		at = battle.cell_center(_hover_desk)
+		color = RECOMMENDED if t.reaches_boss_from(_hover_desk) else UI.DANGER
+	_disc(at, t.range_px, Color(color, 0.12))
+	ci.draw_arc(at, t.range_px, 0, TAU, 64, Color(color, 0.8), 3, true)
+
+
+func _employee(t: Tower) -> Texture2D:
+	if not _uniforms.has(t.id):
+		_uniforms[t.id] = UI.Style.sprite(t.data, _look[t.team])
+	return _uniforms[t.id]
 
 
 func _draw_tower(t: Tower) -> void:
 	var c := battle.cell
 	var base := Vector2(t.cell.x * c, t.cell.y * c)
 	var center_x := base.x + c / 2
-	var sprite := tex(GameData.asset(t.data.towerSpritePath))
+	var sprite := _employee(t)
 	var team_color: Color = GameData.TEAM_COLORS[t.team]
 	var grade_color := GameData.tower_color(t.data)
 	var alpha := 0.35 if (_dragging and _press_tower == t) else 1.0
@@ -385,6 +468,8 @@ func _draw_tower(t: Tower) -> void:
 	var seat := Rect2(base, Vector2.ONE * c).grow(-c * 0.055)
 	_rounded(seat, Color(team_color.darkened(0.50), alpha), 11)
 	_rounded(Rect2(seat.position + Vector2(2, 2), seat.size - Vector2(4, 8)), Color(team_color.lightened(0.28), alpha), 9)
+	if not _desks.is_empty():
+		_outline(seat, Color(Color(_desks[1]), alpha), 10, 5)
 	var shade := 0.55 if t.stun_left > 0 else 1.0  # 통화 중이면 어둡게
 	var progress := t.attack_progress()
 	var lunge := _lunge(t)
@@ -449,6 +534,24 @@ func _draw_tower_hud(t: Tower) -> void:
 	# 성과 압박은 쿨타임 감소가 실제로 적용된 직원의 현재 칸에만 표시한다.
 	if t.cooldown_reduction > 0.0 and _fx_quality != Save.FX_OFF:
 		ci.draw_texture_rect(BOOST_ICON, Rect2(base + Vector2(1, 1), Vector2.ONE * c * 0.34), false, Color(1, 1, 1, alpha))
+	if t.locked:
+		var lock_at := base + Vector2(c * 0.80, c * 0.52)
+		_disc(lock_at, 13, UI.BG)
+		ci.draw_texture_rect(LOCK_ICON, Rect2(lock_at - Vector2.ONE * 11, Vector2.ONE * 22), false)
+	var goal: String = Save.user.get("mythic_goal", "")
+	if goal != "" and not battle.finished:
+		var recipe: Dictionary = GameData.MYTHICS[goal]
+		if t.id == recipe.base or t.id in recipe.recipe:
+			var mark := base + Vector2(c * 0.15, c * 0.16)
+			_disc(mark, 11, UI.BG)
+			_disc(mark, 8, UI.GOLD)
+			_disc(mark, 5, UI.BG)
+			_disc(mark, 2.5, UI.GOLD)
+	if battle.has_boss_room and battle.setup_frozen() and not battle.finished:
+		var badge := base + Vector2(c * 0.20, c * 0.52)
+		var reaches := t.reaches_boss_from(t.cell)
+		_disc(badge, 13, UI.BG)
+		_text(badge, "O" if reaches else "X", 19, RECOMMENDED if reaches else Color("ff9084"))
 	# 신화 각성 가능하면 머리 위 ! 표시
 	if not battle.finished and _awaken_ready.has(t):
 		var pulse := 0.55 + 0.45 * sin(Time.get_ticks_msec() / 200.0 + t.cell.x)
@@ -591,7 +694,12 @@ func _draw_enemy_hud(e: Enemy) -> void:
 		for i in 3:
 			var a := t + i * TAU / 3
 			_disc(p + Vector2(cos(a) * s * 0.35, -s * 0.55 + sin(a) * s * 0.1), s * 0.07, UI.GOLD)
-	if e.is_boss():
+	if e.type_id == "boss_chairman":
+		for i in 3:
+			var start := -PI / 2.0 + i * TAU / 3.0
+			ci.draw_arc(p, s * 0.62, start + 0.06, start + TAU / 3.0 - 0.06, 16,
+					CHAIR_COLORS[i] if i + 1 == e.phase else Color(UI.OUTLINE, 0.45), 4, true)
+	elif e.is_boss():
 		ci.draw_arc(p, s * 0.62, 0, TAU, 40, Color(UI.DANGER, 0.7), 3, true)
 	# 체력바
 	var bar_w := maxf(s * 0.9, battle.cell * 0.5)
@@ -617,6 +725,9 @@ func _draw_enemy_hud(e: Enemy) -> void:
 	if hp > 0:
 		var fill := UI.WARN if e.is_boss() else (UI.SUCCESS if hp > 0.5 else UI.DANGER)
 		_rounded(Rect2(bar.position, Vector2(bar.size.x * hp, bar.size.y)), fill, 3)
+	if e.type_id == "boss_chairman":
+		for threshold in [1, 2]:
+			ci.draw_rect(Rect2(bar.position + Vector2(bar_w * threshold / 3.0 - 1, 0), Vector2(2, 8)), UI.OUTLINE)
 	# 보호막은 체력바 바로 위에 하늘색 띠로
 	if e.shield > 0:
 		var sbar := Rect2(bar.position - Vector2(0, 6), Vector2(bar.size.x * e.shield_ratio(), 4))
@@ -652,10 +763,38 @@ func _draw_boss_preview() -> void:
 	_text(p + Vector2(0, h * 0.55), "다음 보스", int(battle.cell * 0.22), Color(1, 0.75, 0.75, 0.85))
 
 
+## 의장 전용 왕관과 바이저. 보석의 색으로도 현재 단계를 구분한다.
+func _draw_chairman(r: Rect2, gem: Color) -> void:
+	var w := r.size.x
+	var origin := r.position + r.size * Vector2(0.52, 0.04)
+	var crown := PackedVector2Array()
+	for point in [Vector2(-0.26, 0.02), Vector2(-0.1, 0.14), Vector2(0, -0.03),
+			Vector2(0.1, 0.14), Vector2(0.26, 0.02), Vector2(0.2, 0.29), Vector2(-0.2, 0.29)]:
+		crown.append(origin + w * point)
+	ci.draw_colored_polygon(crown, UI.GOLD)
+	crown.append(crown[0])
+	ci.draw_polyline(crown, UI.OUTLINE, w * 0.034, true)
+	for i in [0, 2, 4]:
+		_disc(crown[i], w * 0.045, UI.OUTLINE)
+		_disc(crown[i], w * 0.026, Color("fff1aa"))
+	var center := origin + Vector2(0, w * 0.195)
+	_disc(center, w * 0.07, UI.OUTLINE)
+	_disc(center, w * 0.045, gem)
+	var eyes := r.position + r.size * Vector2(0.415, 0.49)
+	_rounded(Rect2(eyes - w * Vector2(0.265, 0.09), w * Vector2(0.53, 0.18)), UI.OUTLINE, 6)
+	for side in [-1, 1]:
+		ci.draw_line(eyes + w * Vector2(side * 0.19, -0.033), eyes + w * Vector2(side * 0.04, 0.031), gem, w * 0.052, true)
+
+
 ## r 은 몸통이 들어갈 칸 (아래쪽이 바닥). e 가 null 이면 잔상처럼 몸통만 그린다
 func _draw_enemy_body(type_id: String, r: Rect2, mod: Color, e: Enemy = null) -> void:
 	if _uses_enemy_sprite(type_id):
-		ci.draw_texture_rect(_enemy_tex, r, false, StageDefs.ENEMIES[type_id].tint * mod)
+		var shade: Color = StageDefs.ENEMIES[type_id].tint
+		if type_id == "boss_chairman" and e != null:
+			shade = CHAIR_COLORS[e.phase - 1]
+		ci.draw_texture_rect(_enemy_tex, r, false, shade * mod)
+		if type_id == "boss_chairman" and e != null:
+			_draw_chairman(r, shade)
 		return
 	var w := r.size.x
 	var hh := r.size.y
@@ -1499,7 +1638,7 @@ func _draw_fx() -> void:
 
 
 func _draw_drag() -> void:
-	var sprite := tex(GameData.asset(_press_tower.data.towerSpritePath))
+	var sprite := _employee(_press_tower)
 	var size := battle.cell * 1.1
 	var ring := UI.GOLD if _hover_target != null or _hover_desk.x >= 0 else Color(1, 1, 1, 0.6)
 	if _hover_desk.x >= 0:
@@ -1512,11 +1651,22 @@ func _draw_drag() -> void:
 
 # ------------------------------------------------------------------ 입력
 
+## 승진 대상이나 통로 위에서는 이동 후 인원수를 예측하지 않는다.
+func boss_move_preview() -> int:
+	if not _dragging or _press_tower == null or _hover_desk.x < 0:
+		return -1
+	var other := battle.tower_at_cell(_hover_desk)
+	return battle.boss_reach_count() + battle.boss_reach_delta(_press_tower, _hover_desk, other)
+
+
 func cancel_drag() -> void:
+	var had_preview := _hover_desk.x >= 0
 	_press_tower = null
 	_dragging = false
 	_hover_target = null
 	_hover_desk = Vector2i(-1, -1)
+	if had_preview and battle.has_boss_room and battle.setup_frozen():
+		boss_move_preview_changed.emit()
 
 
 ## 맵 영역(Control)의 gui_input 에 연결된다. 화면 Control 이 터치를 먼저 가져가므로
@@ -1570,9 +1720,12 @@ func handle_input(event: InputEvent) -> void:
 		if _dragging:
 			var dest := battle.cell_at(local)
 			var other := battle.tower_at_cell(dest)
+			var previous := _hover_desk
 			_hover_target = other if _press_tower.can_merge_with(other) else null
 			_hover_desk = dest if _hover_target == null and _press_tower.can_reposition() \
 					and dest in battle.desk_cells and other != _press_tower else Vector2i(-1, -1)
+			if previous != _hover_desk and battle.has_boss_room and battle.setup_frozen():
+				boss_move_preview_changed.emit()
 		get_viewport().set_input_as_handled()
 
 

@@ -9,9 +9,12 @@ var type_id: String
 var type: Dictionary
 var battle  # Battle
 var pos: Vector2
+var route: Array[Vector2]
+var phase := 1
 var max_hp: float
 var hp: float
 var spawn_index := 0
+var boss_spawn_time := -1.0
 var base_defense: Vector2
 var _defense_factors: Array[Vector2] = []
 var _physical_taken: float
@@ -47,16 +50,23 @@ func _init(p_type_id: String, health: float, p_battle, index := 0) -> void:
 	type_id = p_type_id
 	type = StageDefs.ENEMIES[type_id]
 	battle = p_battle
-	pos = battle.path[0]
+	route = battle.path
+	pos = route[0]
 	max_hp = health
 	hp = health
 	spawn_index = index
-	set_base_defense(StageDefs.defenses(type, index))
+	if is_boss():
+		boss_spawn_time = battle.game_time()
+	var defense := StageDefs.defenses(type, index)
+	if not is_boss():
+		defense.x += float(battle.def.get("armor", 0.0))
+	set_base_defense(defense)
 	speed_px = type.speed * battle.cell
 	size = battle.cell * 0.62 * type.scale
 	max_shield = health * type.get("shield", 0.0)
-	shield = max_shield
-	ability_timer = type.get("interval", 0.0) * randf_range(0.5, 1.0)
+	shield = 0.0 if battle.order_active.has("outage") else max_shield
+	var delay: float = battle.rng.randf_range(0.5, 1.0) if battle.audit_week else randf_range(0.5, 1.0)
+	ability_timer = type.get("interval", 0.0) * delay
 
 
 ## 보스방 보스: 그 자리에 서서 버틴다
@@ -67,6 +77,7 @@ func anchor(at: Vector2) -> void:
 
 ## 분열로 생긴 적: 부모 자리에서 이어서 출발한다
 func follow(parent: Enemy, delay: float) -> void:
+	route = parent.route
 	pos = parent.pos
 	progress = parent.progress
 	_path_index = parent._path_index
@@ -115,9 +126,11 @@ func update(delta: float) -> void:
 	hit_flash = maxf(0.0, hit_flash - delta)
 	ability_flash = maxf(0.0, ability_flash - delta)
 	_since_hit += delta
-	if max_shield > 0 and shield < max_shield and _since_hit >= type.shield_delay:
+	if battle.order_active.has("meeting"):
+		return
+	if max_shield > 0 and shield < max_shield and _since_hit >= type.shield_delay and not battle.order_active.has("outage"):
 		shield = minf(max_shield, shield + max_shield * type.shield_regen * delta)
-	if type.has("regen") and hp < max_hp:
+	if type.has("regen") and hp < max_hp and not battle.order_active.has("outage"):
 		hp = minf(max_hp, hp + max_hp * type.regen * delta)
 	miss_text_cd = maxf(0.0, miss_text_cd - delta)
 	cloak_left = maxf(0.0, cloak_left - delta)
@@ -144,14 +157,14 @@ func update(delta: float) -> void:
 		boost *= float(type.dash_speed)
 	var step := speed_px * (1.0 - slow_factor) * boost * delta
 	while step > 0 and not dead:
-		var target: Vector2 = battle.path[_path_index]
+		var target: Vector2 = route[_path_index]
 		var distance := pos.distance_to(target)
 		if distance <= step:
 			pos = target
 			progress += distance
 			step -= distance
 			_path_index += 1
-			if _path_index >= battle.path.size():
+			if _path_index >= route.size():
 				if battle.loop:  # 고리 맵: 처음 경유지로 돌아가 계속 돈다
 					_path_index = 0
 				else:
@@ -164,6 +177,8 @@ func update(delta: float) -> void:
 
 
 func _update_ability(delta: float) -> void:
+	if type_id == "boss_chairman" and phase < 3:
+		return
 	if not type.has("interval"):
 		return
 	ability_timer -= delta
@@ -185,6 +200,8 @@ func _update_ability(delta: float) -> void:
 				e.haste_left = maxf(e.haste_left, type.haste_time)
 		battle.on_enemy_ability(self)
 	elif type.has("heal"):
+		if battle.order_active.has("outage"):
+			return
 		# 자기 최대 체력의 일정 비율만큼 주변 적을 회복 (보스도 같은 양이라 보스를 과하게 살리지 않는다)
 		var amount: float = max_hp * type.heal
 		for e: Enemy in battle.enemies:
@@ -253,7 +270,7 @@ func remove_defense_factor(factor: Vector2) -> void:
 
 
 ## 물리/마법 피해를 각각 보정한 뒤 보호막부터 차감한다.
-func damage(physical: float, magic: float) -> void:
+func damage(physical: float, magic: float, source_id := "", basic := false) -> void:
 	if dead:
 		return
 	if type.has("dodge") and battle.rng.randf() < type.dodge:
@@ -264,6 +281,9 @@ func damage(physical: float, magic: float) -> void:
 	var p := physical * _physical_taken
 	var m := magic * _magic_taken
 	var raw := p + m
+	if is_boss() and battle.cooperation.active.has("board"):
+		raw *= 1.2
+		m *= 1.2
 	hit_flash = 0.12
 	_since_hit = 0.0
 	if raw <= 0:
@@ -273,24 +293,45 @@ func damage(physical: float, magic: float) -> void:
 	var total := minf(raw - absorbed, hp) + absorbed
 	hp = maxf(0.0, hp - (raw - absorbed))
 	if total > 0:
-		battle.on_enemy_damaged(self, total, m / raw)
+		battle.on_enemy_damaged(self, total, m / raw, source_id)
+		if basic and m > 0 and battle.cooperation.active.has("digital"):
+			battle.spread_magic(self, total * m / raw, source_id)
 	if hp <= 0:
-		kill()
+		kill(source_id)
+	elif type_id == "boss_chairman":
+		_update_phase()
 
 
-func kill() -> void:
+func _update_phase() -> void:
+	var next := 3 if hp_ratio() <= 1.0 / 3.0 else (2 if hp_ratio() <= 2.0 / 3.0 else 1)
+	if next <= phase:
+		return
+	phase = next
+	if phase == 2:
+		set_base_defense(Vector2(15, 105))
+		battle.floating.emit("2단계 / 물리 공격 유리", pos, UI.WARN)
+	else:
+		set_base_defense(Vector2(38, 38))
+		ability_timer = 0.0
+		battle.floating.emit("3단계 / 공격 속도 방해", pos, UI.DANGER)
+	battle.hud_changed.emit()
+
+
+func kill(source_id := "") -> void:
 	if dead:
 		return
 	dead = true
 	hp = 0
-	battle.on_enemy_killed(self)
+	battle.on_enemy_killed(self, source_id)
 
 
-func reduce_defense(physical_ratio: float, magic_ratio: float, duration: float) -> void:
+func reduce_defense(physical_ratio: float, magic_ratio: float, duration: float, source_id := "") -> void:
 	if dead or duration <= 0:
 		return
 	var factor := Vector2.ONE - Vector2(physical_ratio, magic_ratio).clamp(Vector2.ZERO, Vector2.ONE)
 	add_defense_factor(factor)
+	if source_id != "":
+		battle.staff_stats[source_id].defense_debuffs += 1
 	battle.schedule_effect("defense_ratio", [self], duration, factor.x, factor.y)
 
 

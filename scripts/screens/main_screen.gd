@@ -45,6 +45,7 @@ func _ready() -> void:
 	root.add_child(_content)
 	root.add_child(_build_nav())
 	Save.changed.connect(refresh_top_bar)
+	Save.changed.connect(_refresh_avatar)
 	refresh_top_bar()
 	var timer := Timer.new()
 	timer.wait_time = 1.0
@@ -739,11 +740,9 @@ func _open_records() -> void:
 	grid.add_theme_constant_override("v_separation", 12)
 	grid.add_child(UI.label("스테이지", 26, UI.GOLD))
 	grid.add_child(UI.label("최고 점수", 26, UI.GOLD, HORIZONTAL_ALIGNMENT_RIGHT))
-	for id in range(1, StageDefs.COUNT + 1):
-		if StageDefs.is_endless(id):
-			continue
-		var cleared: bool = id <= Save.user.max_cleared
-		grid.add_child(UI.label("%d. %s%s" % [id, StageDefs.STAGES[id].name, "  (클리어)" if cleared else ""], 26,
+	for id in StageDefs.CAMPAIGN:
+		var cleared: bool = StageDefs.number(id) <= Save.user.max_cleared
+		grid.add_child(UI.label("%d. %s%s" % [StageDefs.number(id), StageDefs.STAGES[id].name, "  (별 %d개)" % Save.stars_for(id) if cleared else ""], 26,
 				UI.SUCCESS if cleared else UI.TEXT))
 		var best = Save.user.best_scores.get(str(id))
 		var score := UI.label(str(best) if best != null else "-", 26, UI.TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -777,13 +776,18 @@ func _open_profile() -> void:
 		if StageDefs.is_endless(id):
 			continue
 		total += 1
-		if id <= u.max_cleared:
+		if StageDefs.number(id) <= u.max_cleared:
 			cleared += 1
 	var v := UI.vbox(16)
 	var info := UI.panel(UI.CARD, 16, 20)
 	var badge := UI.hbox(16)
 	info.add_child(badge)
-	badge.add_child(UI.icon(GameData.asset(GameData.towers["tower_hr1"].towerSpritePath), 116))
+	var emblem := Avatar.new()
+	emblem.custom_minimum_size = Vector2(116, 116)
+	emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	emblem.texture = Account.avatar if Account.avatar else UI.Style.sprite(GameData.towers["tower_hr1"])
+	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(emblem)
 	badge.add_child(UI.wrap_label("사원증  /  %s\n스테이지 클리어: %d / %d\n무한 야근 최고 라운드: %d\n플레이 %d회 / 승리 %d회\n보유 골드: %d\n직원 레벨 합계: %d" % [
 			u.name, cleared, total, u.round_best, u.games_played, u.games_won, u.gold, level_sum], 25, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
 	v.add_child(info)
@@ -1057,10 +1061,11 @@ func _confirm_reset() -> void:
 # ------------------------------------------------------------------ 프로필 사진
 
 func _refresh_avatar() -> void:
-	_avatar.visible = Account.is_linked()
+	_avatar.visible = Account.is_linked() or Save.user.get("frame", "") != ""
 	_avatar.texture = Account.avatar
-	_avatar.initial = Account.profile_name().left(1).to_upper()
-	_avatar.tooltip_text = Account.profile_name()
+	var nick := Account.profile_name() if Account.is_linked() else str(Save.user.get("name", ""))
+	_avatar.initial = nick.left(1).to_upper()
+	_avatar.tooltip_text = nick
 	_avatar.queue_redraw()
 
 
@@ -1077,7 +1082,13 @@ class Avatar extends Button:
 	func _draw() -> void:
 		var c := size / 2
 		var r := minf(size.x, size.y) / 2 - 3
-		draw_circle(c, r + 3, UI.PRIMARY)
+		var frame: String = Save.user.get("frame", "")
+		var tint: Color = GameData.TEAM_COLORS.get(frame, UI.PRIMARY)
+		draw_circle(c, r + 3, tint)
+		if frame != "":
+			draw_arc(c, r + 1.5, PI, TAU, 36, UI.GOLD, 2.0, true)
+			for direction in [-1, 1]:
+				draw_circle(c + Vector2(r * direction, 0), 3, UI.GOLD)
 		if texture:
 			# 원 모양 다각형에 사진을 입힌다 (가운데 정사각형 부분)
 			var tex_size := texture.get_size()

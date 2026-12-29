@@ -2,7 +2,7 @@
 class_name EndlessRun
 extends RefCounted
 
-const VERSION := 2
+const VERSION := 5
 const PATH := "user://endless.run"
 const WEB_KEY := "CompanyDefense.endless"
 const BATTLE_FIELDS := [
@@ -10,15 +10,18 @@ const BATTLE_FIELDS := [
 	"resting", "rest_reason", "rest_coin_used", "revive_used", "revive_pending", "_crowd_warned",
 	"event_id", "event_label", "hire_blocked", "coin_mult", "team_level", "session", "templates",
 	"run_seed", "_time", "_pending", "_since_spawn", "_spawn_delay",
+	"relic_candidate", "staff_stats", "boss_history", "partial_stats",
+	"policy_history", "policy_options", "policy_rounds", "policy_exit_used",
+	"orders", "order_cooldowns", "order_active",
 ]
 const ENEMY_FIELDS := [
 	"type_id", "pos", "max_hp", "hp", "spawn_index", "base_defense", "progress", "_path_index", "anchored",
 	"stun_left", "slow_left", "slow_factor", "shield", "ability_timer", "hold", "haste_left",
-	"haste_factor", "cloak_left", "dash_left", "_since_hit",
+	"haste_factor", "cloak_left", "dash_left", "_since_hit", "boss_spawn_time",
 ]
 const TOWER_FIELDS := [
 	"id", "cell", "attack_buff", "speed_buff", "cooldown_reduction", "attack_cooldown",
-	"attacking", "attack_elapsed", "attack_duration", "buff_glow", "stun_left", "reposition_cd",
+	"attacking", "attack_elapsed", "attack_duration", "buff_glow", "stun_left", "reposition_cd", "locked",
 ]
 
 
@@ -140,7 +143,7 @@ static func read() -> Dictionary:
 	if text.length() <= 64 or text.substr(64).sha256_text() != text.left(64):
 		return {}
 	var data = Marshalls.base64_to_variant(text.substr(64), false)
-	if not data is Dictionary or data.get("version") not in [1, VERSION] or data.get("owner") != Account.uid:
+	if not data is Dictionary or data.get("version") not in [1, 2, 3, 4, VERSION] or data.get("owner") != Account.uid:
 		return {}
 	var id: int = data.get("stage_id", 0)
 	if not StageDefs.STAGES.has(id) or not StageDefs.is_endless(id) or not Save.is_stage_unlocked(id):
@@ -158,7 +161,29 @@ static func read() -> Dictionary:
 			row.base_defense = Vector2(row.pdef, row.mdef)
 		for spawn in data._pending:
 			spawn.append(0)
+	if data.version < 3:
+		# 기존 전투의 누적 피해와 미션 진행도는 그대로 두고 상세 내역만 복귀 시점부터 집계한다.
+		data.relic_candidate = ""
+		data.staff_stats = {}
+		data.boss_history = []
+		data.partial_stats = true
+		for row in data.towers:
+			row.locked = false
+		for row in data.enemies:
+			row.boss_spawn_time = -1.0
+	if data.version < 4:
+		# 이전 버전은 지나간 라운드를 다시 추첨하지 않고 다음 10의 배수부터 시작한다.
+		data.policy_history = []
+		data.policy_options = []
+		data.policy_rounds = []
+		data.policy_exit_used = false
+	if data.version < 5:
+		data.orders = Battle.Orders.equipped()
+		data.order_cooldowns = {}
+		data.order_active = {}
 		data.version = VERSION
+	if not Battle.Orders.valid(data.orders):
+		return {}
 	return data
 
 

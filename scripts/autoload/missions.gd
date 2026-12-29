@@ -22,7 +22,7 @@ const ACHIEVEMENTS := [
 	{"id": "wins", "name": "승리의 기쁨", "desc": "%d번 승리", "stat": "games_won",
 			"tiers": [[3, 300], [20, 1000], [100, 3000]]},
 	{"id": "stages", "name": "승승장구", "desc": "스테이지 %d 클리어", "stat": "max_cleared",
-			"tiers": [[1, 200], [2, 500], [3, 1000]]},
+			"tiers": [[1, 200], [2, 500], [3, 1000], [5, 1800], [8, 3500]]},
 	{"id": "rounds", "name": "야근의 신", "desc": "무한 야근 %d라운드 버티기", "stat": "round_best",
 			"tiers": [[10, 500], [20, 1500], [30, 3000], [50, 6000], [80, 10000], [100, 15000]]},
 	{"id": "mythics", "name": "신화 각성", "desc": "신화 각성 %d회", "stat": "mythics",
@@ -61,19 +61,47 @@ static func seconds_until_reset() -> int:
 	return 86400 - (int(t.hour) * 3600 + int(t.minute) * 60 + int(t.second))
 
 
-## 오늘의 미션 상태. 날짜가 바뀌었으면 새로 뽑는다
+static func _daily_unlocked(user: Dictionary, id: String) -> bool:
+	match id:
+		"round":
+			for stage_id in StageDefs.STAGES:
+				if StageDefs.is_endless(stage_id) and stage_id <= int(user.get("max_cleared", 0)) + 1:
+					return true
+			return false
+		"mythic":
+			return GameData.MYTHICS.keys().any(func(key): return GameData.mythic_unlocked(user, key))
+	return true
+
+
+## 새 날짜에는 전체를, 기존 저장에서는 아직 시작하지 않은 잠긴 미션만 다시 뽑는다.
 static func daily(user: Dictionary) -> Dictionary:
+	var date := today()
 	var d: Dictionary = user.get("daily", {})
-	if d.get("date", "") != today():
-		var rng := RandomNumberGenerator.new()
-		rng.seed = hash(today() + str(user.get("name", "")))
-		var pool := range(DAILY_POOL.size())
-		var picks := []
-		for i in DAILY_COUNT:
-			picks.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
-		d = {"date": today(), "bonus_claimed": false,
-				"missions": picks.map(func(i): return {"id": DAILY_POOL[i].id, "progress": 0, "claimed": false})}
+	if d.get("date", "") != date:
+		d = {"date": date, "bonus_claimed": false, "missions": []}
+		d.missions.resize(DAILY_COUNT)
 		user["daily"] = d
+	if d.bonus_claimed:
+		return d
+	var slots := []
+	for i in d.missions.size():
+		var m = d.missions[i]
+		if m == null or (not m.claimed and int(m.progress) == 0 and not _daily_unlocked(user, m.id)):
+			slots.append(i)
+	if slots.is_empty():
+		return d
+	var pool := []
+	for entry in DAILY_POOL:
+		if _daily_unlocked(user, entry.id):
+			pool.append(entry.id)
+	for m in d.missions:
+		if m != null:
+			pool.erase(m.id)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(date + str(user.get("name", "")))
+	for i in slots:
+		var id: String = pool.pop_at(rng.randi_range(0, pool.size() - 1))
+		d.missions[i] = {"id": id, "progress": 0, "claimed": false}
 	return d
 
 

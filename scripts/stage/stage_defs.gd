@@ -4,12 +4,19 @@
 # 모든 맵은 위쪽 줄부터 적는다 (map[row][col], row 0 = 화면 맨 위).
 class_name StageDefs
 
-const COUNT := 4
+const Expansion = preload("res://scripts/stage/expansion.gd")
+## 저장 키 4는 항상 무한 야근이다. 화면 번호와 완료 진도는 일반 스테이지만 센다.
+const CAMPAIGN := [1, 2, 3, 5, 6, 7, 8, 9]
+const ENDLESS_ID := 4
+const COUNT := 9
 const BASE_START_COINS := 300
 const BOSS_ROOM := 9.0  # 맵에서 보스방 칸 값
 
 ## 적 종류. hp_mult 는 웨이브 기본 체력에 곱해지고 speed 는 초당 칸 수
 const ENEMIES := {
+	"boss_chairman": {"name": "이사회 의장", "hp_mult": 30.0, "speed": 0.95, "pdef": 105, "mdef": 15, "scale": 1.9, "tint": Color("ffcf56"), "reward": 300, "boss": true,
+			"interval": 4.0, "jam": 2.5, "jam_amount": 0.45, "radius": 99.0, "cc_immune": true,
+			"desc": "체력이 2/3가 되면 마법 방어로 전환하고, 1/3이 되면 전 직원의 공격 속도를 주기적으로 낮춥니다."},
 	"printer": {"name": "프린터", "hp_mult": 1.0, "speed": 2.0, "pdef": 5, "mdef": 5, "scale": 1.0, "tint": Color(1, 1, 1), "reward": 8, "boss": false},
 	"fax": {"name": "팩스", "hp_mult": 0.6, "speed": 3.5, "pdef": 0, "mdef": 10, "scale": 0.8, "tint": Color(0.55, 0.85, 1), "reward": 6, "boss": false},
 	"copier": {"name": "복합기", "hp_mult": 2.5, "speed": 1.3, "pdef": 40, "mdef": 5, "scale": 1.25, "tint": Color(0.75, 0.6, 0.95), "reward": 15, "boss": false},
@@ -72,7 +79,7 @@ const ENEMIES := {
 			"bonus": true, "desc": "단단하지만 부수면 코인을 왕창 줍니다. 놓쳐도 목숨은 줄지 않아요"},
 }
 
-const STAGES := {
+static var STAGES := {
 	1: {
 		"name": "입사 첫 주",
 		"difficulty": "쉬움",
@@ -202,6 +209,20 @@ static var endless_hp_k := 10.0
 const LATE_ROUND := 40
 static var late_growth := 1.055
 const ENDLESS_MAX_COUNT := 36
+
+
+static func _static_init() -> void:
+	for id in Expansion.OFFICES:
+		STAGES[id] = Expansion.build(id)
+
+
+static func number(id: int) -> int:
+	return CAMPAIGN.find(id) + 1
+
+
+static func next_stage(id: int) -> int:
+	var n := number(id)
+	return CAMPAIGN[n] if n > 0 and n < CAMPAIGN.size() else 0
 
 
 static func endless_hp(index: int) -> float:

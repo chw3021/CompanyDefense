@@ -33,6 +33,13 @@ func run(dev) -> void:
 	stage._background()
 	assert(not b.paused and EndlessRun.read().coins == b.coins)
 	stage._toggle_pause()
+	stage._open_relic_picker()
+	var initial_candidate := b.relic_candidate
+	assert(GameData.SPECIALS.has(initial_candidate) and EndlessRun.read().relic_candidate == initial_candidate)
+	assert(dev.press("다시 뽑기"))
+	var candidate := b.relic_candidate
+	assert(candidate != initial_candidate and EndlessRun.read().relic_candidate == candidate)
+	assert(dev.press("취소"))
 	stage._background()
 	var left := b.round_left
 	var state := b.rng.state
@@ -52,6 +59,7 @@ func run(dev) -> void:
 	assert(stage._pause_button.icon == UI.play_icon())
 	assert(b.coins == coins and b.relics == 2 and b.team_level.hr == 3)
 	assert(b.rng.state == state and b._pending.size() == pending and b.coin_mult == 2)
+	assert(b.relic_candidate == candidate and b.roll_special_id() == candidate and b.rng.state == state)
 	assert(b.session.hires == 1 and b.selected == b.towers[0])
 	e = b.enemies[0]
 	t = b.towers[0]
@@ -64,6 +72,10 @@ func run(dev) -> void:
 	b._run_tasks(0.5)
 	assert(b._tasks.is_empty() and e.pdef == 20 and t.attack_buff == 0)
 	stage._resume_setup()
+	b._next_round()
+	assert(b.coins == coins + 200 and b.coin_mult == 1.0 and b.event_id.is_empty())
+	b._next_round()
+	assert(b.coins == coins + 200 + 110)
 	assert(stage._pause_button.icon == UI.symbol("pause"))
 	b._begin_rest("정비")
 	assert(stage._pause_button.icon == UI.play_icon())
