@@ -19,6 +19,9 @@ func _init() -> void:
 	for code: int in _missing.keys().slice(0, 12):
 		printerr("%s - U+%04X %s" % [_missing[code], code, String.chr(code)])
 	print("Glyph check: %d files, %d missing" % [_files, _missing.size()])
+	# 첫 프레임에 자동으로 시작되는 로비 음악을 게임과 같은 순서로 정리한다.
+	await process_frame
+	await root.get_node("Audio").quit_game()
 	quit(0 if _files > 0 and _missing.is_empty() else 1)
 
 
