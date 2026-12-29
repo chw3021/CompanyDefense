@@ -189,8 +189,15 @@ func pick_id(ids: Array) -> String:
 
 func hire_cost(team := Save.hire_team()) -> int:
 	var base := HIRE_TEAM_COST if team != "" else SPAWN_COST
-	var mult := Policies.HIRE_MULT if has_policy("budget") else 1.0
-	return roundi(base * mult * (0.9 if cooperation.active.has("fair") else 1.0))
+	return roundi(base * hire_policy_multiplier() * hire_cooperation_multiplier())
+
+
+func hire_policy_multiplier() -> float:
+	return Policies.HIRE_MULT if has_policy("budget") else 1.0
+
+
+func hire_cooperation_multiplier() -> float:
+	return 0.9 if cooperation.active.has("fair") else 1.0
 
 
 func has_policy(id: String) -> bool:
@@ -1198,14 +1205,18 @@ func select(t: Tower) -> void:
 
 # ------------------------------------------------------------------ 팀 업그레이드
 
-func team_bonus_steps(team: String) -> int:
-	var steps: int = team_level.get(team, 1) - 1
+func training_level(team: String) -> int:
+	var steps := 0
 	if endless and not policy_history.is_empty():
 		var training := "train_" + team
 		for entry in policy_history:
 			if entry.id == training:
 				steps += 1
 	return steps
+
+
+func team_bonus_steps(team: String) -> int:
+	return team_level.get(team, 1) - 1 + training_level(team)
 
 
 func team_multiplier(team: String) -> float:

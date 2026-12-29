@@ -81,6 +81,7 @@ func run(driver) -> void:
 	dev = driver
 	Save.reset()
 	Save.create_user("테스터")
+	Save.set_hire_team("")
 	Save.user.max_cleared = 3
 	for id in GameData.tower_ids:
 		Save.user.towers[id] = 5
@@ -194,5 +195,69 @@ func run(driver) -> void:
 	await dev.wait(0.6)
 	b = get_tree().current_scene.battle
 	assert(b.policy_history.is_empty() and b.policy_options.is_empty() and b.policy_rounds.is_empty())
+	await _check_hiring_and_training(get_tree().current_scene)
 	dev.say("policies PASS")
 	dev.finish()
+
+
+func _check_hiring_and_training(stage) -> void:
+	var b: Battle = stage.battle
+	b.set_process(false)
+	assert(stage._hire_price.text == "고용 100" and not stage._hire_discount.visible)
+	b._place("tower_hr5_1", Vector2i(3, 6))
+	var partner := b._place("tower_hr7", Vector2i(3, 7))
+	b.hud_changed.emit()
+	await dev.frames(3)
+	assert(stage._hire_price.text == "고용 90" and stage._hire_discount.text == "협업 -10%")
+	b.policy_rounds = [10]
+	b.policy_options = ["budget", "focus", "remote"]
+	assert(b.choose_policy("budget", 10))
+	b.coins = 35077
+	b.team_level = {"hr": 10, "dv": 10, "sl": 10}
+	for id in ["train_dv", "train_hr", "train_dv", "train_sl", "train_dv"]:
+		b.policy_history.append({"id": id, "round": (b.policy_history.size() + 1) * 10})
+	await _shot("discounts")
+	assert(stage._hire_price.text == "고용 72" and stage._hire_discount.text == "정책 -20% · 협업 -10%")
+	assert(stage._hire_button.get_global_rect().encloses(stage._hire_discount.get_global_rect()))
+	assert(stage._training_labels.dv.text == "연수 3회" and b.upgrade_cost("dv") == 500)
+	var coins := b.coins
+	await dev.tap(stage._hire_discount.get_global_rect().get_center())
+	assert(b.coins == coins - 72)
+	await dev.tap(stage._hire_team_button.get_global_rect().get_center())
+	assert(stage._hire_price.text == "고용 94")
+	Save.set_hire_team("")
+	assert(b.reposition(partner, Vector2i(4, 3)))
+	await _shot("policy_only")
+	assert(stage._hire_price.text == "고용 80" and stage._hire_discount.text == "정책 -20%")
+	b.hire_blocked = true
+	b.hud_changed.emit()
+	await dev.frames(3)
+	assert(stage._hire_price.text == "고용 막힘" and not stage._hire_discount.visible)
+	b.hire_blocked = false
+	b.hud_changed.emit()
+	b.policy_rounds = [70]
+	b.policy_options = Battle.Policies.TRAINING.duplicate()
+	stage._open_policies()
+	await _shot("training")
+	var labels := (stage._policy_modal as Control).find_children("*", "Label", true, false)
+	assert(labels.any(func(l): return l.text == "Lv.3 → Lv.4"))
+	assert(labels.any(func(l): return l.text == "공격력 +30%"))
+	var pick: Button = stage._policy_modal.find_child("Pick_train_dv", true, false)
+	await dev.tap(pick.get_global_rect().get_center())
+	await _shot("trained")
+	assert(stage._training_labels.dv.text == "연수 4회" and b.upgrade_cost("dv") == 500)
+	assert(b.training_level("hr") == 1 and b.training_level("sl") == 1)
+	var toast = stage._policy_toast
+	assert(EndlessRun.write(b, false))
+	var save := EndlessRun.read()
+	await UI.go("res://scenes/stage.tscn", func(s):
+		s.stage_id = 4
+		s.resume_data = save)
+	var resumed = get_tree().current_scene
+	await dev.frames(4)
+	assert(not is_instance_valid(toast))
+	assert(resumed._training_labels.dv.text == "연수 4회" and resumed.battle.team_level.dv == 10)
+	assert(resumed._hire_discount.text == "정책 -20%" and resumed._hire_price.text == "고용 80")
+	resumed._open_policies()
+	await _shot("training_resumed")
+	assert(resumed._policy_modal.find_children("*", "Label", true, false).any(func(l): return l.text == "Lv.4"))

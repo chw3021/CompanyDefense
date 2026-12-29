@@ -19,7 +19,8 @@ static func open(parent: Node, battle: Battle, on_pick: Callable = Callable()) -
 			pick.custom_minimum_size = Vector2(104, 74)
 			UI.recolor_compact(pick, UI.SUCCESS)
 			picks.append(pick)
-			body.add_child(_card(id, 0, pick))
+			var level := battle.training_level(id.trim_prefix("train_")) if id in Battle.Policies.TRAINING else 0
+			body.add_child(_card(id, 0, pick, level))
 	else:
 		body.add_child(UI.wrap_label("%d라운드마다 정책을 하나씩 선택합니다." % Battle.Policies.EVERY, 26))
 	append_history(body, battle)
@@ -69,11 +70,29 @@ static func append_history(parent: VBoxContainer, battle: Battle) -> void:
 	var count := battle.policy_history.size()
 	var title := "채택한 사내 정책" if battle.finished else "적용 중인 사내 정책"
 	parent.add_child(UI.wrap_label("%s    %d개" % [title, count], 28, UI.GOLD))
+	if battle.policy_history.any(func(p): return p.id in Battle.Policies.TRAINING):
+		parent.add_child(_training_summary(battle))
 	for policy in battle.policy_history:
 		parent.add_child(_card(policy.id, policy.round))
 
 
-static func _card(id: String, obtained: int, pick: Button = null) -> PanelContainer:
+static func _training_summary(battle: Battle) -> HBoxContainer:
+	var row := UI.hbox(8)
+	for team in GameData.TEAMS:
+		var level := battle.training_level(team)
+		var color: Color = GameData.TEAM_COLORS[team]
+		var card := UI.panel(UI.CARD, 14, 8)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var col := UI.vbox(3)
+		col.add_child(UI.wrap_label(GameData.team_name(team) + "팀 연수", 25, color.lightened(0.5)))
+		col.add_child(UI.wrap_label("Lv.%d" % level, 30, UI.TEXT))
+		col.add_child(UI.wrap_label("공격력 +%d%%" % (level * 10), 24, UI.MUTED))
+		card.add_child(col)
+		row.add_child(card)
+	return row
+
+
+static func _card(id: String, obtained: int, pick: Button = null, level := 0) -> PanelContainer:
 	var policy: Dictionary = Battle.Policies.DEFS[id]
 	var colors := {"채용": UI.SUCCESS, "지원": UI.PURPLE, "전투": UI.WARN, "재정": UI.GOLD}
 	var color: Color = colors.get(policy.category, UI.MUTED)
@@ -86,7 +105,10 @@ static func _card(id: String, obtained: int, pick: Button = null) -> PanelContai
 	var category: String = policy.category
 	if obtained > 0:
 		category += "    %d라운드 제안" % obtained
-	info.add_child(UI.wrap_label(category, 23, color, HORIZONTAL_ALIGNMENT_LEFT))
+	elif id in Battle.Policies.TRAINING:
+		category = "Lv.%d → Lv.%d" % [level, level + 1]
+		color = UI.GOLD
+	info.add_child(UI.wrap_label(category, 26 if pick else 23, color, HORIZONTAL_ALIGNMENT_LEFT))
 	info.add_child(UI.wrap_label(policy.name, 30 if pick else 28, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
 	row.add_child(info)
 	body.add_child(row)

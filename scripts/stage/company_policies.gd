@@ -39,11 +39,11 @@ const DEFS := {
 	"dinner": {"name": "회식비 지원", "category": "지원", "icon": "coffee",
 		"desc": "인사팀의 아군 강화 효과 지속시간 +50%"},
 	"train_hr": {"name": "인사팀 연수", "category": "지원", "icon": "staff",
-		"desc": "인사팀 강화 1단계만큼 공격력 증가\n중복 채택 가능"},
+		"desc": "인사팀 공격력 +10% · 중복 채택 가능"},
 	"train_dv": {"name": "개발팀 연수", "category": "지원", "icon": "keyboard",
-		"desc": "개발팀 강화 1단계만큼 공격력 증가\n중복 채택 가능"},
+		"desc": "개발팀 공격력 +10% · 중복 채택 가능"},
 	"train_sl": {"name": "영업팀 연수", "category": "지원", "icon": "case",
-		"desc": "영업팀 강화 1단계만큼 공격력 증가\n중복 채택 가능"},
+		"desc": "영업팀 공격력 +10% · 중복 채택 가능"},
 }
 
 

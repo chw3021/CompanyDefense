@@ -24,6 +24,8 @@ var _fx_button: Button
 var _mute_button: Button
 var _wave_button: Button
 var _hire_button: Button
+var _hire_price: Label
+var _hire_discount: Label
 var _hire_team_button: Button
 var _relic_button: Button
 var _merge_button: Button  # 자동 승진
@@ -40,6 +42,8 @@ var _card: PanelContainer
 var _upgrades: HBoxContainer
 var _upgrade_labels := {}
 var _upgrade_costs := {}
+var _training_labels := {}
+var _training_policy_count := 0
 var _card_widgets := {}
 var _pause_modal: Control
 var _policy_button: Button
@@ -144,6 +148,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(_policy_toast):
+		_policy_toast.queue_free()
 	if _web_background:
 		JavaScriptBridge.get_interface("window").clearInterval(_web_timer_id)
 		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange", _web_background)
@@ -509,12 +515,7 @@ func _build_panel() -> Control:
 	actions.add_child(side)
 	actions.add_child(_relic_button)
 
-	_hire_button = UI.hold_button("고용", UI.SUCCESS, battle.hire, 34)
-	UI.decorate(_hire_button, "hire", 56)
-	_hire_button.custom_minimum_size = Vector2(0, 96)
-	_hire_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hire_button.size_flags_stretch_ratio = 1.5
-	UI.recolor_compact(_hire_button, UI.SUCCESS, 8)
+	_hire_button = _build_hire_button()
 	actions.add_child(_hire_button)
 
 	_wave_button = UI.button("야근 시작", UI.PRIMARY, _on_wave_pressed, 26)
@@ -640,8 +641,11 @@ func _open_policies() -> void:
 		return
 	_resume_from_overlay()
 	if battle.policy_history.size() > count:
-		var chosen: Dictionary = Battle.Policies.DEFS[battle.policy_history.back().id]
-		_policy_toast = UI.toast("%s 채택\n%s" % [chosen.name, PolicyView.DURATION], UI.SUCCESS, 2.0)
+		var id: String = battle.policy_history.back().id
+		var name_text: String = Battle.Policies.DEFS[id].name
+		if id in Battle.Policies.TRAINING:
+			name_text += " Lv.%d" % battle.training_level(id.trim_prefix("train_"))
+		_policy_toast = UI.toast("%s 채택\n%s" % [name_text, PolicyView.DURATION], UI.SUCCESS, 2.0)
 
 
 func _open_cooperation() -> void:
@@ -734,6 +738,51 @@ func _add_desk_settings(v: VBoxContainer) -> void:
 	v.add_child(pref_row)
 
 
+func _build_hire_button() -> Button:
+	var button := UI.hold_button("", UI.SUCCESS, battle.hire)
+	button.custom_minimum_size = Vector2(0, 96)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.size_flags_stretch_ratio = 1.5
+	UI.recolor_compact(button, UI.SUCCESS, 8)
+	var col := UI.vbox(0)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 4)
+	col.offset_bottom = -10
+	var row := UI.hbox(8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(UI.icon_texture(UI.symbol("hire"), 46))
+	_hire_price = UI.label("", 34, UI.OUTLINE)
+	row.add_child(_hire_price)
+	col.add_child(row)
+	_hire_discount = UI.label("", 24, UI.OUTLINE, HORIZONTAL_ALIGNMENT_CENTER)
+	col.add_child(_hire_discount)
+	button.add_child(col)
+	return button
+
+
+func _refresh_hire_button() -> void:
+	var cost := battle.hire_cost()
+	_hire_button.modulate.a = 0.45 if battle.hire_blocked else (1.0 if battle.coins >= cost else 0.6)
+	var caption := "고용 막힘" if battle.hire_blocked else "고용 %d" % cost
+	if _hire_price.text == caption:
+		return
+	_hire_price.text = caption
+	var discounts: Array[String] = []
+	if not battle.hire_blocked:
+		var policy := battle.hire_policy_multiplier()
+		var cooperation := battle.hire_cooperation_multiplier()
+		if policy < 1.0:
+			discounts.append("정책 -%d%%" % roundi((1.0 - policy) * 100))
+		if cooperation < 1.0:
+			discounts.append("협업 -%d%%" % roundi((1.0 - cooperation) * 100))
+	_hire_discount.text = " · ".join(discounts)
+	_hire_discount.visible = not discounts.is_empty()
+	_hire_button.accessibility_name = _hire_price.text
+	_hire_button.accessibility_description = _hire_discount.text
+
+
 func _build_upgrade_card(team: String) -> Button:
 	var b := UI.hold_button("", UI.CARD, battle.upgrade_team.bind(team), 18)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -747,6 +796,10 @@ func _build_upgrade_card(team: String) -> Button:
 	name_label.clip_text = true
 	v.add_child(name_label)
 	var cost := UI.coin_row("", 22, UI.GOLD, "cash")
+	var training := UI.label("", 22, UI.TEXT)
+	training.hide()
+	cost.add_child(training)
+	_training_labels[team] = training
 	v.add_child(cost)
 	b.add_child(v)
 	_upgrade_labels[team] = name_label
@@ -1113,7 +1166,8 @@ func _open_help() -> void:
 		line.call("야근은 %d라운드마다 랜덤 이벤트(수당 2배, 전력 질주, 고용 불가, 업무 폭주)가 납니다." % Battle.EVENT_EVERY, UI.MUTED)
 		section.call("사내 정책")
 		line.call("10라운드마다 세 가지 중 하나를 채택합니다. 효과는 이번 야근이 끝날 때까지 누적됩니다. 자동 정비를 꺼도 선택 기회는 쌓입니다.", UI.TEXT)
-		line.call("직원 선택을 해제하고 팀 인원 옆 정책 버튼을 누르면 보류한 정책을 선택하거나 적용 중인 효과를 볼 수 있습니다. 남은 기본 정책이 3개 미만이면 반복 가능한 팀 연수도 제안합니다.", UI.MUTED)
+		line.call("직원 선택을 해제하고 팀 인원 옆 정책 버튼을 누르면 보류한 정책을 선택하거나 적용 중인 효과를 볼 수 있습니다. 남은 기본 정책이 3개 미만이면 팀 연수도 제안합니다.", UI.MUTED)
+		line.call("연수 1회마다 해당 팀의 연수 레벨이 1 오르고 공격력이 10%씩 추가됩니다. 코인으로 올리는 팀 강화 레벨과 비용은 그대로입니다.", UI.TEXT)
 
 	section.call("고용 / 공격 우선순위")
 	line.call("아래 '고용 대상'에서 인사/개발/영업만 고용할 수 있습니다 (비용 %d). 공격 우선순위는 아래 '설정'에서 바꿉니다." % battle.hire_cost("hr"), UI.MUTED)
@@ -1248,12 +1302,7 @@ func _refresh_hud() -> void:
 		_wave_button.disabled = not can_start
 		var start_text := "야근 시작" if battle.loop else "웨이브 시작"
 		_wave_button.text = start_text if can_start else ("진행 중" if battle.wave_running else "종료")
-	var cost := battle.hire_cost()
-	_hire_button.modulate.a = 0.45 if battle.hire_blocked else (1.0 if battle.coins >= cost else 0.6)
-	if battle.hire_blocked:
-		_hire_button.text = "고용 막힘"
-	else:
-		_hire_button.text = "고용 %d" % cost
+	_refresh_hire_button()
 	if _hire_team_button:
 		_hire_team_button.text = "고용 대상\n" + Save.hire_team_label()
 	_relic_button.disabled = battle.relics <= 0
@@ -1288,6 +1337,13 @@ func _refresh_hud() -> void:
 		_cooperation_button.text = "협업 %d" % partners
 		UI.recolor_compact(_cooperation_button, UI.SUCCESS if partners else UI.CARD_HI, 6)
 	if _policy_button:
+		# 이어하기와 새 정책 채택 때만 누적 연수 횟수를 다시 집계한다.
+		if _training_policy_count != battle.policy_history.size():
+			_training_policy_count = battle.policy_history.size()
+			for team in GameData.TEAMS:
+				var training := battle.training_level(team)
+				_training_labels[team].visible = training > 0
+				_training_labels[team].text = "연수 %d회" % training
 		var pending := battle.policy_pending_count()
 		var caption := "정책 선택 %d" % pending if pending > 0 else "사내 정책 %d" % battle.policy_history.size()
 		if _policy_button.text != caption:
