@@ -9,6 +9,24 @@ func _shot(label: String) -> void:
 		await dev.shot(label)
 
 
+func _check_guide(first: String) -> ScrollContainer:
+	var modal: Control = get_tree().get_nodes_in_group("ui_modal").back()
+	var scroll: ScrollContainer = modal.find_children("*", "ScrollContainer", true, false).front()
+	var labels := scroll.find_children("*", "Label", true, false)
+	var texts := labels.map(func(l): return l.text)
+	var titles := Battle.Cooperation.DEFS.values().map(func(d): return d.name)
+	assert(texts.filter(func(t): return t in titles).front() == first)
+	for tower_id in GameData.towers_of_grade(1):
+		assert(GameData.towers[tower_id].towerName in texts)
+	for d in Battle.Cooperation.DEFS.values():
+		for tower_id in d.get("pair", []):
+			assert(GameData.towers[tower_id].towerName in texts)
+	for label: Label in labels:
+		assert(label.get_theme_font_size("font_size") >= 26)
+		assert(label.get_global_rect().end.x <= scroll.get_global_rect().end.x + 1)
+	return scroll
+
+
 func run(driver) -> void:
 	if not OS.has_feature("editor") or ProjectSettings.get_setting("application/config/name") == "컴퍼니 디펜스":
 		push_error("앱 이름을 바꾼 별도 테스트 프로젝트에서만 실행하세요.")
@@ -69,6 +87,9 @@ func run(driver) -> void:
 	stage._open_cooperation()
 	assert(b.paused)
 	await _shot("teams")
+	var scroll := _check_guide("신규 프로젝트")
+	scroll.scroll_vertical = 100000
+	await _shot("teams_bottom")
 	assert(dev.press("닫기"))
 	await dev.wait(0.35)
 	assert(not b.paused)
@@ -87,7 +108,16 @@ func run(driver) -> void:
 	b._remove(cto)
 	assert(not b.cooperation.active.has("board") and not b.cooperation.active.has("digital"))
 	assert(b.cooperation.for_employee(cto).is_empty())
+	b.select(b.tower_at_cell(Vector2i(7, 2)))
+	stage._open_cooperation()
+	await _shot("missing_partner")
+	_check_guide("디지털 전환")
+	assert(dev.press("닫기"))
+	await dev.wait(0.35)
 	b.select(null)
 	stage._refresh_hud()
 	await _shot("hud")
+	stage._open_cooperation()
+	await _shot("all_teams")
+	_check_guide("스타트업")
 	dev.finish()

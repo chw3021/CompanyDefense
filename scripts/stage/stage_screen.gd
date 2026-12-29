@@ -45,6 +45,7 @@ var _pause_modal: Control
 var _policy_button: Button
 var _cooperation_button: Button
 var _policy_modal: Control
+var _policy_toast: PanelContainer
 var _resume_after_overlay := false
 var _setup_bar: PanelContainer
 var _setup_label: Label
@@ -445,12 +446,12 @@ func _build_panel() -> Control:
 		chip.add_child(l)
 		_team_counts[team] = l
 		counts.add_child(chip)
-	_cooperation_button = UI.button("협업 0", UI.CARD_HI, _open_cooperation, 22)
+	_cooperation_button = UI.button("협업 0", UI.CARD_HI, _open_cooperation, 27)
 	_cooperation_button.custom_minimum_size = Vector2(112, 54)
 	UI.recolor_compact(_cooperation_button, UI.CARD_HI, 6)
 	counts.add_child(_cooperation_button)
 	if battle.endless:
-		_policy_button = UI.button("사내 정책", UI.PRIMARY, _open_policies, 22)
+		_policy_button = UI.button("사내 정책", UI.PRIMARY, _open_policies, 25)
 		_policy_button.custom_minimum_size = Vector2(182, 54)
 		UI.decorate(_policy_button, "contract", 32)
 		counts.add_child(_policy_button)
@@ -609,6 +610,8 @@ func _offer_rest_policy() -> void:
 
 
 func _pause_for_overlay() -> void:
+	if is_instance_valid(_policy_toast):
+		_policy_toast.queue_free()
 	view.cancel_drag()
 	_resume_after_overlay = not battle.setup_frozen() and battle.wave_running
 	if _resume_after_overlay:
@@ -638,7 +641,7 @@ func _open_policies() -> void:
 	_resume_from_overlay()
 	if battle.policy_history.size() > count:
 		var chosen: Dictionary = Battle.Policies.DEFS[battle.policy_history.back().id]
-		UI.toast("%s 정책을 채택했습니다." % chosen.name, UI.SUCCESS)
+		_policy_toast = UI.toast("%s 채택\n%s" % [chosen.name, PolicyView.DURATION], UI.SUCCESS, 2.0)
 
 
 func _open_cooperation() -> void:
@@ -822,7 +825,7 @@ func _build_tower_card() -> PanelContainer:
 	lock_btn.custom_minimum_size = Vector2(132, 68)
 	UI.decorate(lock_btn, "lock", 28)
 	row.add_child(lock_btn)
-	var link := UI.button("협업", UI.CARD_HI, _open_cooperation, 21)
+	var link := UI.button("협업", UI.CARD_HI, _open_cooperation, 27)
 	link.custom_minimum_size = Vector2(98, 68)
 	UI.recolor_compact(link, UI.CARD_HI, 4)
 	row.add_child(link)
@@ -1077,7 +1080,7 @@ func _open_help() -> void:
 		var order: Dictionary = Battle.Orders.DEFS[id]
 		line.call("%s  /  대기 %d초\n%s" % [order.name, order.cooldown, order.desc], UI.TEXT)
 	section.call("협업과 신화 목표")
-	line.call("협업 버튼에서 조합 조건과 현재 효과를 확인하세요. 옆자리 협업은 청록색으로 표시하며 경영진 회의는 자리와 관계없이 적용됩니다. 같은 효과는 중복되지 않습니다.", UI.TEXT)
+	line.call("직원을 선택하고 협업을 누르면 그 직원이 필요한 조합부터 보입니다. 표시된 직원을 상하좌우로 붙이면 청록색으로 연결됩니다. 경영진 회의는 위치와 관계없이 적용됩니다. 같은 효과는 중복되지 않습니다.", UI.TEXT)
 	line.call("직원 탭의 신화 인사기록부에서 목표를 정하면 전투 중 각성에 필요한 직원에게 금색 표시가 붙습니다.", UI.MUTED)
 	section.call("팀 레벨업 (인사 / 개발 / 영업)")
 	line.call("아래 팀 버튼을 누르면 그 팀 직원 모두의 물리/마법 공격력이 레벨당 10%씩 오릅니다.\n비용은 50 x 현재 레벨 코인이고, 이번 스테이지에서만 유지됩니다.", UI.MUTED)

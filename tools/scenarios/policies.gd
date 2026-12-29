@@ -10,6 +10,14 @@ func _shot(label: String) -> void:
 		await dev.shot(label)
 
 
+func _check_duration(modal: Control) -> void:
+	var scroll: ScrollContainer = modal.find_children("*", "ScrollContainer", true, false).front()
+	var labels := modal.find_children("*", "Label", true, false)
+	var banners := labels.filter(func(l): return l.text.contains("이번 야근이 끝날 때까지"))
+	assert(banners.size() == 1 and banners[0].is_visible_in_tree())
+	assert(banners[0].get_global_rect().end.y <= scroll.get_global_rect().position.y)
+
+
 func _check_draws() -> void:
 	var found := {}
 	for n in 64:
@@ -103,6 +111,7 @@ func run(driver) -> void:
 	var options := b.policy_options.duplicate()
 	await _shot("offer")
 	assert(is_instance_valid(stage._policy_modal) and "remote" in options)
+	_check_duration(stage._policy_modal)
 	assert(dev.press("나중에 선택"))
 	await _shot("held")
 	assert(b.resting and b.policy_options == options)
@@ -125,8 +134,11 @@ func run(driver) -> void:
 	await dev.wait(0.4)
 	assert(b.resting and b.policy_pending_count() == 0)
 	assert(b.rng.state == state)
+	await _shot("adopted")
 	await dev.tap(stage._policy_button.get_global_rect().get_center())
 	await _shot("history")
+	_check_duration(stage._policy_modal)
+	assert(not is_instance_valid(stage._policy_toast))
 	assert(dev.press("닫기"))
 	await dev.wait(0.4)
 	assert(b.resting and dev.press("계속하기"))
@@ -143,6 +155,7 @@ func run(driver) -> void:
 	assert(not is_instance_valid(stage._policy_modal))
 	await dev.tap(stage._policy_button.get_global_rect().get_center())
 	await _shot("backlog")
+	_check_duration(stage._policy_modal)
 	assert(b.paused)
 	var next: String = b.policy_options[0]
 	var button: Button = stage._policy_modal.find_child("Pick_" + next, true, false)

@@ -664,7 +664,7 @@ func _click_feedback(b: Control) -> void:
 
 # ------------------------------------------------------------------ 토스트 / 모달
 
-func toast(text: String, color := TEXT, duration := 1.3) -> void:
+func toast(text: String, color := TEXT, duration := 1.3) -> PanelContainer:
 	var p := panel(Color(0.05, 0.06, 0.08, 0.92), 24, 16)
 	# 별도 CanvasLayer에 붙어 있어 루트의 글꼴을 상속받지 않는다.
 	p.theme = theme
@@ -697,6 +697,7 @@ func toast(text: String, color := TEXT, duration := 1.3) -> void:
 	tw.tween_interval(duration)
 	tw.tween_property(p, "modulate:a", 0.0, 0.3)
 	tw.tween_callback(p.queue_free)
+	return p
 
 
 ## 화면을 어둡게 덮는 모달 창. content 를 카드 안에 넣어 보여 주고, 닫는 함수를 돌려준다.
