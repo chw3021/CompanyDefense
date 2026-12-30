@@ -819,6 +819,8 @@ func _open_profile() -> void:
 						UI.toast("계정 연동을 해제했습니다.")],
 				], self)],
 		]
+	elif OS.has_feature("web"):
+		status.text = "웹 테스트는 이 브라우저에만 저장됩니다. 정식 서비스에는 이전되지 않습니다."
 	else:
 		status.text = "현재 이 기기에 저장됩니다. 구글 계정을 연동하면 다른 기기에서도 이어서 플레이할 수 있습니다."
 		specs = [["구글 계정 연동", UI.SUCCESS, func():
@@ -1012,7 +1014,8 @@ func _open_settings() -> void:
 		vol_refresh.call(vol_slider.value)
 		v.add_child(vol_label)
 		v.add_child(vol_slider)
-	v.add_child(UI.wrap_label("데이터는 이 기기에 저장되며, 내 정보에서 구글 계정을 연동하면 클라우드에도 저장됩니다.\n\n사무실 이미지: pikisuperstar / Freepik\n글꼴: Jua, Pretendard (SIL OFL)", 24))
+	var saving := "웹 테스트 기록은 이 브라우저에만 저장됩니다." if OS.has_feature("web") else "데이터는 이 기기에 저장되며, 내 정보에서 구글 계정을 연동하면 클라우드에도 저장됩니다."
+	v.add_child(UI.wrap_label(saving + "\n\n사무실 이미지: pikisuperstar / Freepik\n글꼴: Jua, Pretendard (SIL OFL)", 24))
 	UI.modal("설정", UI.bind_modal_scroll(UI.scroll(v), 560, 690), [["닫기", UI.CARD_HI]], self)
 
 

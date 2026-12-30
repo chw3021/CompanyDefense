@@ -105,12 +105,13 @@ static func ask_nickname(title: String, initial: String, on_done: Callable, pare
 	v.add_child(UI.label("빈칸이면 기본 이름 %s 사용" % Save.DEFAULT_NAME, 23, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	if error != "":
 		v.add_child(UI.wrap_label(error, 22, UI.DANGER))
-	v.add_child(UI.label("최대 %d자 / 다른 사람과 같은 닉네임은 쓸 수 없습니다" % Save.NICKNAME_MAX, 22, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label("최대 %d자  /  실명이나 연락처는 사용하지 마세요." % Save.NICKNAME_MAX, 22, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var submit := func():
 		var nick := edit.text.strip_edges().left(Save.NICKNAME_MAX)
 		if nick == "":
 			nick = Save.DEFAULT_NAME
-		UI.toast("닉네임을 확인하고 있습니다...")
+		if Account.is_linked():
+			UI.toast("닉네임을 확인하고 있습니다.")
 		var err: String = await Account.claim_name(nick, initial)
 		if err != "":
 			ask_nickname(title, initial, on_done, parent, err, nick)

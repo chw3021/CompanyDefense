@@ -214,6 +214,9 @@ static func open_endless_ranking(parent: Node) -> void:
 	mine.add_child(UI.label("내 최고 기록\n%d라운드 / 점수 %d" % [my_best, my_score], 26, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	list.add_child(mine)
 	UI.modal("무한 야근 랭킹", UI.bind_modal_scroll(UI.scroll(list), 560, 640), [["닫기", UI.CARD_HI]], parent)
+	if OS.has_feature("web"):
+		status.text = "웹 테스트에서는 순위를 등록하지 않습니다."
+		return
 	await Account.queue_submit_endless_rank()
 	var ranks = await Account.fetch_endless_ranks()
 	if not is_instance_valid(parent) or not parent.is_inside_tree():
