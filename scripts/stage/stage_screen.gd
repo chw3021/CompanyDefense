@@ -3,6 +3,7 @@ extends Control
 
 const ReportView = preload("res://scripts/stage/battle_report_view.gd")
 const PolicyView = preload("res://scripts/stage/policy_view.gd")
+const Story = preload("res://scripts/stage/story.gd")
 const MAP_CELL := 72.0
 const SAVE_INTERVAL_MS := 3000
 const WEB_STEP := 0.05
@@ -51,6 +52,8 @@ var _policy_button: Button
 var _cooperation_button: Button
 var _policy_modal: Control
 var _policy_toast: PanelContainer
+var _brief: Control
+var _lesson: PanelContainer
 var _resume_after_overlay := false
 var _setup_bar: PanelContainer
 var _setup_label: Label
@@ -129,6 +132,10 @@ func _ready() -> void:
 			_offer_rest_policy.call_deferred()
 	else:
 		_show_banner()
+		if audit_week:
+			_lesson = Story.teach("weekly")
+		else:
+			_brief = Story.enter(self, stage_id)
 	if battle.endless:
 		battle.hud_changed.connect(func(): _save_dirty = true)
 		battle.wave_started.connect(func(_index: int): _save_run.call_deferred())
@@ -148,9 +155,15 @@ func _ready() -> void:
 			_background()
 
 
-func _exit_tree() -> void:
+func _clear_guidance() -> void:
+	if is_instance_valid(_lesson):
+		_lesson.queue_free()
 	if is_instance_valid(_policy_toast):
 		_policy_toast.queue_free()
+
+
+func _exit_tree() -> void:
+	_clear_guidance()
 	if _web_background:
 		JavaScriptBridge.get_interface("window").clearInterval(_web_timer_id)
 		JavaScriptBridge.get_interface("document").removeEventListener("visibilitychange", _web_background)
@@ -164,7 +177,10 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		_toggle_pause()
+		if is_instance_valid(_brief):
+			UI.close_modal(_brief)
+		else:
+			_toggle_pause()
 	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_background()
 
@@ -612,8 +628,7 @@ func _offer_rest_policy() -> void:
 
 
 func _pause_for_overlay() -> void:
-	if is_instance_valid(_policy_toast):
-		_policy_toast.queue_free()
+	_clear_guidance()
 	view.cancel_drag()
 	_resume_after_overlay = not battle.setup_frozen() and battle.wave_running
 	if _resume_after_overlay:
@@ -640,13 +655,17 @@ func _open_policies() -> void:
 	_policy_modal = null
 	if not is_inside_tree() or _leaving or battle.finished:
 		return
-	_resume_from_overlay()
 	if battle.policy_history.size() > count:
 		var id: String = battle.policy_history.back().id
 		var name_text: String = Battle.Policies.DEFS[id].name
 		if id in Battle.Policies.TRAINING:
 			name_text += " Lv.%d" % battle.training_level(id.trim_prefix("train_"))
-		_policy_toast = UI.toast("%s 채택\n%s" % [name_text, PolicyView.DURATION], UI.SUCCESS, 2.0)
+		var info := "%s 채택\n%s" % [name_text, PolicyView.DURATION]
+		var first := Story.first("policy")
+		if first:
+			info += "\n" + Story.LESSONS.policy[1]
+		_policy_toast = UI.toast(info, UI.SUCCESS, 5.0 if first else 2.0)
+	_resume_from_overlay()
 
 
 func _open_cooperation() -> void:
@@ -677,6 +696,7 @@ func _on_merge_pressed() -> void:
 
 ## 전투 설정: 자동 승진 범위/팀, 공격 우선순위, 선호 배치 (전투 화면 아래 버튼을 줄이려고 한 창에 모았다)
 func _open_battle_settings() -> void:
+	_clear_guidance()
 	var v := UI.vbox(12)
 	v.add_child(UI.version_label())
 	if battle.loop:
@@ -936,6 +956,7 @@ func _open_skill_detail() -> void:
 	var t := battle.selected
 	if t == null:
 		return
+	_clear_guidance()
 	Audio.click()
 	var skill: Dictionary = t.skill.data
 	var v := UI.vbox(12)
@@ -1142,6 +1163,7 @@ func _open_encounters() -> void:
 
 
 func _open_help() -> void:
+	_clear_guidance()
 	var v := UI.vbox(12)
 	if not _encounters.is_empty():
 		var enemies := UI.button("이번 판에 등장한 적  (%d종)" % _encounters.size(), UI.CARD_HI, _open_encounters, 26)
@@ -1253,6 +1275,7 @@ func _defense_text(value: float) -> String:
 func _show_boss_preview(type_id: String) -> void:
 	if not StageDefs.ENEMIES.has(type_id):
 		return
+	_clear_guidance()
 	var e: Dictionary = StageDefs.ENEMIES[type_id]
 	var body := UI.vbox(12)
 	var index := maxi(0, battle.preview_boss_index()) if battle.endless else 0
@@ -1288,6 +1311,24 @@ func _queue_hud() -> void:
 func _flush_hud() -> void:
 	if _hud_queued and not _leaving:
 		_refresh_hud()
+
+
+func _teach_firsts(can_awaken: bool) -> void:
+	if audit_week or battle.finished or _leaving or battle.revive_pending or battle.paused:
+		return
+	if is_instance_valid(_lesson) or is_instance_valid(_policy_toast) or get_tree().has_group("ui_modal"):
+		return
+	if battle.policy_pending_count() > 0:
+		# 자동 정비 중에는 바로 정책 선택 창이 열린다.
+		if battle.resting:
+			return
+		_lesson = Story.teach("policy")
+	if not is_instance_valid(_lesson) and can_awaken:
+		_lesson = Story.teach("mythic")
+	if not is_instance_valid(_lesson) and battle.relics > 0 and (battle.endless or battle.wave_index < battle.wave_count() - 1):
+		_lesson = Story.teach("relic")
+	if not is_instance_valid(_lesson) and not battle.cooperation.active.is_empty():
+		_lesson = Story.teach("cooperation")
 
 
 func _refresh_hud() -> void:
@@ -1348,6 +1389,7 @@ func _refresh_hud() -> void:
 	_merge_button.disabled = false
 	if _recipe_button:
 		var ready := view.any_awaken_ready()
+		_teach_firsts(ready)
 		var sel_ready := battle.selected != null and battle.can_awaken(battle.selected)
 		if sel_ready:
 			_recipe_button.text = "신화 각성 !"
@@ -1749,6 +1791,7 @@ func _refresh_setup_bar() -> void:
 func _open_relic_picker() -> void:
 	if battle.finished or battle.relics <= 0:
 		return
+	_clear_guidance()
 	var free_check := false
 	for c in battle.desk_cells:
 		if battle.tower_at_cell(c) == null:
@@ -1817,6 +1860,7 @@ func _offer_revive_from_give_up() -> void:
 
 
 func _show_revive_modal() -> void:
+	_clear_guidance()
 	_save_run()
 	var body := UI.vbox(12)
 	body.add_child(UI.label("광고를 보면 한 번 더 이어갈 수 있습니다.\n(판당 1회)", 28, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
@@ -1849,6 +1893,7 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 	if not battle.finished or battle.revive_pending or _leaving or _result_started:
 		return
 	_result_started = true
+	_clear_guidance()
 	if battle.endless:
 		EndlessRun.clear()
 	Ads.set_live_battle(false)
@@ -1883,6 +1928,8 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 	if battle.endless:
 		var record := "최고 기록 경신!" if summary.new_record else "최고 기록: %d라운드" % Save.user.get("round_best", 0)
 		v.add_child(UI.label(record, 28, UI.GOLD if summary.new_record else UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	if not audit_week:
+		Story.append_result(v, stage_id, summary.first_clear)
 	var stats := UI.panel(UI.CARD, 16, 18)
 	var grid := GridContainer.new()
 	grid.columns = 2

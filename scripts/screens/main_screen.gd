@@ -1,6 +1,10 @@
 # 메인 화면: 위쪽 정보 막대, 탭 내용, 아래쪽 탭 메뉴. 메일함과 메뉴 창도 여기서 연다.
 extends Control
 
+const Guide = preload("res://scripts/screens/service_guide.gd")
+const Accounts = preload("res://scripts/screens/account_panel.gd")
+const Flow = preload("res://scripts/autoload/onboarding.gd")
+const Story = preload("res://scripts/stage/story.gd")
 const TABS := [
 	["스테이지", "res://assets/ui/office.svg", "res://scripts/screens/tabs/stage_tab.gd"],
 	["직원", "res://assets/ui/staff.svg", "res://scripts/screens/tabs/employee_tab.gd"],
@@ -60,17 +64,6 @@ func _ready() -> void:
 		"missions": open_missions.call_deferred()
 		"next": _content.get_child(-1).call_deferred("_open_stage", next_stage)
 	Audio.play_bgm("lobby")
-	# 웹에서 구글 로그인 페이지를 다녀온 결과 (화면보다 먼저 끝났거나, 나중에 끝나거나)
-	Account.login_done.connect(_on_redirect_login)
-	var pending = Account.take_pending()
-	if pending != null:
-		_after_login(pending)
-
-
-func _on_redirect_login(_error: String) -> void:
-	var pending = Account.take_pending()
-	if pending != null:
-		_after_login(pending)
 
 
 func _notification(what: int) -> void:
@@ -725,9 +718,10 @@ func _open_data_menu() -> void:
 	var v := UI.vbox(16)
 	var ctx := {}
 	v.add_child(UI.button("세이브 내보내기", UI.PRIMARY, _export_save))
-	v.add_child(UI.button("세이브 가져오기", UI.CARD, func():
-		UI.close_modal(ctx.modal)
-		_import_save()))
+	if not Save.Channel.live:
+		v.add_child(UI.button("세이브 가져오기", UI.CARD, func():
+			UI.close_modal(ctx.modal)
+			Accounts.import_backup(self)))
 	v.add_child(UI.wrap_label("초기화하기 전에 진행 기록을 내보내 보관하세요.", 23))
 	v.add_child(UI.button("데이터 초기화", UI.DANGER, _confirm_reset))
 	ctx.modal = UI.modal("데이터 관리", v, [["닫기", UI.CARD_HI]], self)
@@ -791,126 +785,11 @@ func _open_profile() -> void:
 	badge.add_child(UI.wrap_label("사원증  /  %s\n스테이지 클리어: %d / %d\n무한 야근 최고 라운드: %d\n플레이 %d회 / 승리 %d회\n보유 골드: %d\n직원 레벨 합계: %d" % [
 			u.name, cleared, total, u.round_best, u.games_played, u.games_won, u.gold, level_sum], 25, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
 	v.add_child(info)
-	var box := UI.panel(UI.CARD, 16, 20)
-	var bv := UI.vbox(12)
-	box.add_child(bv)
-	bv.add_child(UI.label("계정 연동", 30, UI.GOLD))
-	var status := UI.wrap_label("", 24, UI.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
-	bv.add_child(status)
-	v.add_child(box)
-	# 람다는 지역 변수를 값으로 잡으므로, 나중에 만들어지는 창은 딕셔너리에 담아 넘긴다
-	var ctx := {}
-	var specs := []
-	if Account.is_linked():
-		status.text = "구글 계정: %s\n진행 상황이 자동으로 클라우드에 저장됩니다." % Account.email
-		specs = [
-			["지금 클라우드에 저장", UI.PRIMARY, func():
-				UI.toast("클라우드에 저장했습니다." if await Account.upload() else "클라우드 저장에 실패했습니다.", UI.GOLD)],
-			["클라우드에서 불러오기", UI.PRIMARY, func():
-				UI.close_modal(ctx.modal)
-				_load_cloud()],
-			["연동 해제", UI.DANGER, func():
-				UI.modal("연동 해제", UI.wrap_label("연동을 해제해도 이 기기와 클라우드의 데이터는 지워지지 않습니다.\n해제할까요?", 26, UI.TEXT), [
-					["취소", UI.CARD_HI],
-					["해제", UI.DANGER, func():
-						Account.unlink()
-						UI.close_modal(ctx.modal)
-						_open_profile()
-						UI.toast("계정 연동을 해제했습니다.")],
-				], self)],
-		]
-	elif OS.has_feature("web"):
-		status.text = "웹 테스트는 이 브라우저에만 저장됩니다. 정식 서비스에는 이전되지 않습니다."
-	else:
-		status.text = "현재 이 기기에 저장됩니다. 구글 계정을 연동하면 다른 기기에서도 이어서 플레이할 수 있습니다."
-		specs = [["구글 계정 연동", UI.SUCCESS, func():
-			UI.close_modal(ctx.modal)
-			_start_login()]]
-	for spec in specs:
-		var b := UI.button(spec[0], spec[1], spec[2], 26)
-		b.custom_minimum_size.y = 76
-		bv.add_child(b)
-	ctx.modal = UI.modal("내 정보", v, [["닫기", UI.CARD_HI]], self)
-
-
-func _start_login() -> void:
-	if Account.use_redirect_login():
-		if Account.web_client_id == "":
-			UI.toast("계정 연동이 아직 준비되지 않았습니다.", UI.DANGER)
-			return
-		Save.save()
-		Account.start_redirect_login()
-		return
-	var v := UI.vbox(14)
-	var guide := UI.wrap_label("로그인 코드를 받는 중입니다...", 26, UI.TEXT)
-	v.add_child(guide)
-	var code := UI.label("", 56, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	v.add_child(code)
-	var row := UI.hbox(10)
-	v.add_child(row)
-	var ctx := {"url": "https://www.google.com/device"}
-	for spec in [["브라우저 열기", func(): OS.shell_open(ctx.url)], ["코드 복사", func():
-			DisplayServer.clipboard_set(code.text)
-			UI.toast("코드를 복사했습니다.")]]:
-		var b := UI.button(spec[0], UI.PRIMARY, spec[1], 26)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 76
-		row.add_child(b)
-	row.visible = false
-	var modal := UI.modal("구글 계정 연동", v, [["취소", UI.CARD_HI, Account.cancel_device_login]], self, false)
-	var on_code := func(user_code: String, verification_url: String):
-		ctx.url = verification_url
-		code.text = user_code
-		guide.text = "브라우저에서 %s 에 접속해 아래 코드를 입력하고 구글 계정으로 로그인해 주세요." % verification_url
-		row.visible = true
-	Account.device_code_ready.connect(on_code)
-	var error: String = await Account.start_device_login()
-	Account.device_code_ready.disconnect(on_code)
-	UI.close_modal(modal)
-	_after_login(error)
-
-
-## 로그인 직후: 클라우드에 데이터가 있으면 어느 쪽을 쓸지 묻고, 없으면 이 기기 데이터를 올린다
-func _after_login(error: String) -> void:
-	if error != "":
-		UI.toast(error, UI.DANGER)
-		return
-	if Account.is_super():
-		Save.apply_rich_start()
-		Save.save()
-	var cloud = await Account.download()
-	if cloud == null:
-		UI.toast("계정은 연동되었지만 클라우드 데이터를 확인하지 못했습니다.", UI.WARN)
-	elif cloud.is_empty():
-		await Account.upload()
-		UI.toast("구글 계정이 연동되었습니다. 이 기기 데이터를 클라우드에 저장했습니다.", UI.SUCCESS)
-	else:
-		_ask_cloud_or_local(cloud, "구글 계정이 연동되었습니다.\n")
-
-
-func _load_cloud() -> void:
-	var cloud = await Account.download()
-	if cloud == null:
-		UI.toast("클라우드 데이터를 불러오지 못했습니다.", UI.DANGER)
-	elif cloud.is_empty():
-		UI.toast("클라우드에 저장된 데이터가 없습니다.", UI.WARN)
-	else:
-		_ask_cloud_or_local(cloud, "")
-
-
-func _ask_cloud_or_local(cloud: Dictionary, head: String) -> void:
-	var summary := func(u: Dictionary) -> String:
-		return "%s / 스테이지 %d 클리어 / 골드 %d" % [u.get("name", ""), int(u.get("max_cleared", 0)), int(u.get("gold", 0))]
-	var text := "%s클라우드에 저장된 데이터가 있습니다.\n\n클라우드: %s\n이 기기: %s\n\n어느 데이터를 사용할까요?" % [
-			head, summary.call(cloud.user), summary.call(Save.user)]
-	UI.modal("데이터 선택", UI.wrap_label(text, 26, UI.TEXT), [
-		["이 기기 데이터", UI.PRIMARY, func():
-			UI.toast("이 기기 데이터를 클라우드에 저장했습니다." if await Account.upload() else "클라우드 저장에 실패했습니다.", UI.GOLD)],
-		["클라우드 데이터", UI.SUCCESS, func():
-			Save.replace_user(cloud.user)
-			UI.go("res://scenes/main.tscn")
-			UI.toast("클라우드 데이터를 불러왔습니다.", UI.SUCCESS)],
-	], self, false)
+	if Flow.is_new_hire() and u.onboarding.has_all(["number", "issued"]):
+		v.add_child(UI.wrap_label("ACE - %06d   /   %s 발급" % [u.onboarding.number, Time.get_date_string_from_unix_time(int(u.onboarding.issued))], 24, UI.GOLD))
+	v.add_child(UI.wrap_label(Account.email if Account.is_linked() else "게스트  /  이 기기에만 저장", 24))
+	v.add_child(UI.button("계정 관리", UI.PRIMARY, Accounts.manage.bind(self), 27))
+	UI.modal("내 정보", v, [["닫기", UI.CARD_HI]], self)
 
 
 func _change_nickname() -> void:
@@ -923,6 +802,13 @@ func _change_nickname() -> void:
 func _open_settings() -> void:
 	var v := UI.vbox(18)
 	v.add_child(UI.version_label())
+	v.add_child(UI.label("계정 및 지원", 27, UI.GOLD))
+	v.add_child(UI.button("계정 관리", UI.PRIMARY, Accounts.manage.bind(self), 27))
+	v.add_child(UI.button("이용 안내 및 고객지원", UI.CARD, Guide.resources.bind(self), 27))
+	v.add_child(UI.label("이야기 및 교육", 27, UI.GOLD))
+	v.add_child(UI.button("프롤로그 다시 보기", UI.CARD, func(): UI.go(Flow.WELCOME, func(s): s.replay = true), 27))
+	v.add_child(UI.button("신입사원 교육 다시 받기", UI.CARD, func(): UI.go(Flow.TRAINING, func(s): s.replay = true), 27))
+	v.add_child(UI.button("사내 기록실", UI.CARD, Story.open_archive.bind(self), 27))
 	v.add_child(UI.label("플레이  /  기본 배속", 27, UI.GOLD))
 	var speeds := UI.hbox(8)
 	v.add_child(speeds)
@@ -1025,32 +911,9 @@ func _export_save() -> void:
 	UI.toast("세이브 JSON을 클립보드에 복사했습니다.", UI.GOLD)
 
 
-func _import_save() -> void:
-	var v := UI.vbox(12)
-	v.add_child(UI.wrap_label("클립보드의 세이브 JSON을 붙여 넣으세요. 현재 데이터가 덮어씌워집니다.", 24, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
-	var edit := TextEdit.new()
-	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	edit.custom_minimum_size = UI.modal_scroll_size(520, 280)
-	edit.placeholder_text = "여기에 JSON 붙여넣기"
-	var clip := DisplayServer.clipboard_get()
-	if clip.strip_edges().begins_with("{"):
-		edit.text = clip
-	v.add_child(edit)
-	UI.modal("세이브 가져오기", v, [
-		["취소", UI.CARD_HI],
-		["가져오기", UI.DANGER, func():
-			var err := Save.import_user_json(edit.text)
-			if err != "":
-				UI.toast(err, UI.DANGER)
-			else:
-				UI.toast("세이브를 불러왔습니다.", UI.SUCCESS)
-				UI.go("res://scenes/main.tscn")],
-	], self)
-
-
 func _confirm_reset() -> void:
 	var linked_note := "\n구글 계정 연동은 해제되며, 클라우드 데이터는 지워지지 않습니다." if Account.is_linked() else ""
-	var text := UI.wrap_label("모든 진행 상황(골드, 레벨, 기록)이 삭제됩니다.%s\n정말 초기화할까요?" % linked_note, 28, UI.TEXT)
+	var text := UI.wrap_label("이 기기의 진행 기록을 삭제합니다. 서버 계정 삭제는 설정의 계정 관리에서 진행하세요.%s\n정말 초기화할까요?" % linked_note, 28, UI.TEXT)
 	UI.modal("데이터 초기화", text, [
 		["취소", UI.CARD_HI],
 		["초기화", UI.DANGER, func():

@@ -1,0 +1,13 @@
+[config]
+name="CompanyGoogle"
+binary="CompanyGoogle.xcframework"
+initialization="company_google_init"
+deinitialization="company_google_deinit"
+
+[dependencies]
+linked=[]
+embedded=[]
+system=["UIKit.framework", "Foundation.framework"]
+linker_flags=["-ObjC"]
+
+[plist]

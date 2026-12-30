@@ -1,6 +1,8 @@
 # 사무용품 탭: 골드로 구매/강화하는 영구 보너스
 extends VBoxContainer
 
+const Story = preload("res://scripts/stage/story.gd")
+
 var main
 var _summary: Label
 var _inventory: HBoxContainer
@@ -120,6 +122,8 @@ func _open(id: String) -> void:
 			UI.toast("골드가 부족합니다", UI.DANGER)
 			return false
 		Save.user.equipment[id] = lv + 1
+		if lv == 0:
+			Story.teach("equipment", false)
 		UI.celebrate(product)
 		Save.save()
 		refresh.call()

@@ -665,6 +665,11 @@ func _click_feedback(b: Control) -> void:
 # ------------------------------------------------------------------ 토스트 / 모달
 
 func toast(text: String, color := TEXT, duration := 1.3) -> PanelContainer:
+	# 연달아 받은 알림이 같은 자리에서 겹치지 않게 한다.
+	for prev in _toast_layer.get_children():
+		if prev is PanelContainer:
+			prev.hide()
+			prev.queue_free()
 	var p := panel(Color(0.05, 0.06, 0.08, 0.92), 24, 16)
 	# 별도 CanvasLayer에 붙어 있어 루트의 글꼴을 상속받지 않는다.
 	p.theme = theme

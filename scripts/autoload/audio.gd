@@ -27,7 +27,7 @@ var _bgm: AudioStreamPlayer  # 네이티브(데스크톱/안드로이드) 전용
 var _bgm_id := ""
 var _bgm_track := ""  # 네이티브 실제 재생 중 트랙 id
 var _playlist_idx := 0
-var _pending_bgm := "lobby"
+var _pending_bgm := ""
 var _unlock_tries := 0
 var _quitting := false
 
@@ -65,7 +65,6 @@ func _ready() -> void:
 		get_tree().auto_accept_quit = false
 		get_tree().quit_on_go_back = false
 		get_window().close_requested.connect(quit_game)
-		play_bgm("lobby")
 
 
 func quit_game() -> void:

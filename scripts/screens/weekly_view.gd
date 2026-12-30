@@ -63,6 +63,9 @@ static func open_ranking(parent: Node, week: int) -> void:
 	if OS.has_feature("web"):
 		status.text = "웹 테스트에서는 순위를 등록하지 않습니다."
 		return
+	if not Account.can_sync():
+		status.text = "온라인 순위는 설정에서 Google 계정을 연동한 뒤 이용할 수 있습니다."
+		return
 	var sent := await Account.submit_weekly_rank(week)
 	var ranks = await Account.fetch_weekly_ranks(week)
 	if not is_instance_valid(status) or not status.is_inside_tree():

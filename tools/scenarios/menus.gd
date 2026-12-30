@@ -6,22 +6,39 @@ var dev
 
 func run(p_dev) -> void:
 	dev = p_dev
+	if not OS.has_feature("editor") or ProjectSettings.get_setting("application/config/name") == "컴퍼니 디펜스" or Account.is_linked() or Account.has_legacy():
+		push_error("메뉴 검사는 계정을 연결하지 않은 별도 프로젝트에서 실행하세요.")
+		get_tree().quit(1)
+		return
 	Save.reset()
+	var guide = load("res://scripts/screens/service_guide.gd")
+	guide._remember("terms")
 	await UI.go("res://scenes/title.tscn")
 	await dev.wait(0.5)
 	await dev.shot("m01_title_new")
 	dev.press("입사하기")
 	await dev.wait(0.4)
+	dev.press("게스트로 시작")
+	await dev.wait(0.5)
+	dev.press("건너뛰기")
+	await dev.wait(0.4)
 	await dev.shot("m02_nickname")
-	dev.press("확인")
+	dev.press("사원증 발급")
+	await dev.wait(0.4)
+	dev.press("교육 건너뛰기")
+	await dev.wait(0.5)
+	dev.press("받고 출근하기")
 	await dev.wait(0.8)
+	Save.send_mail("테스트 메일", "메일 수령 확인", 100, 1)
+	Save.send_mail("추가 메일", "일괄 수령 확인", 50, 0)
 	await dev.shot("m03_main_stage")
 
 	var main = get_tree().current_scene
 	main.open_mailbox()
 	await dev.wait(0.4)
 	await dev.shot("m04_mailbox")
-	dev.press("모두 받기")
+	assert(dev.press("모두 받기"))
+	assert(Save.unclaimed_mail_count() == 0)
 	await dev.wait(0.3)
 	await dev.shot("m05_mailbox_claimed")
 	dev.press("닫기")

@@ -1,75 +1,136 @@
-# 타이틀 화면. 처음이면 닉네임을 받아 계정을 만들고, 아니면 바로 출근한다.
+# 타이틀 화면. 포스터 중앙의 직원과 복합기가 가려지지 않도록 세로 기준으로 배치한다.
 extends Control
 
-var _starting := false
+const POSTER := preload("res://assets/menu/defiance.png")
+const INK := Color("090e29")
+const Guide = preload("res://scripts/screens/service_guide.gd")
+const Accounts = preload("res://scripts/screens/account_panel.gd")
+var _frame := Control.new()
+var _elapsed := 0.0
 
 
 func _ready() -> void:
 	clip_contents = true
 	Audio.play_bgm("lobby")
-	UI.backdrop(self, "res://assets/menu/clock_in.png", 0.0)
-	# 아래쪽을 어둡게 해서 버튼과 글자가 잘 보이게
-	var grad := TextureRect.new()
-	var g := GradientTexture2D.new()
-	g.gradient = Gradient.new()
-	g.gradient.set_color(0, Color(UI.BG, 0.0))
-	g.gradient.set_color(1, Color(UI.BG, 0.95))
-	g.fill_from = Vector2(0, 0.69)
-	g.fill_to = Vector2(0, 1)
-	grad.texture = g
-	grad.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	grad.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(grad)
+	add_child(_frame)
+	_frame.size = Vector2(720, 1280)
+	resized.connect(_layout)
+	_layout()
+	_make_heading()
+	_make_actions()
+	Account.login_done.connect(_login_returned)
+	_login_returned.call_deferred("")
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 28)
-	margin.add_theme_constant_override("margin_top", 102)
-	margin.add_theme_constant_override("margin_bottom", 66)
-	add_child(margin)
-	var v := UI.vbox(10)
-	margin.add_child(v)
 
-	var tag := UI.label(" C O M P A N Y    /    D E F E N S E ", 23, UI.OUTLINE, HORIZONTAL_ALIGNMENT_CENTER)
-	tag.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	tag.add_theme_stylebox_override("normal", UI.box(UI.GOLD, 16, 8))
-	v.add_child(tag)
-	var title := UI.outlined("컴퍼니 디펜스", 94, UI.TEXT, 16)
-	title.add_theme_color_override("font_shadow_color", UI.BG)
-	title.add_theme_constant_override("shadow_offset_y", 10)
-	title.clip_text = true
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(title)
-	var subtitle := UI.outlined("몰려오는 사무기기로부터 회사를 지켜라!", 30, Color("fff3ae"), 10)
-	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	subtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(subtitle)
-	v.add_child(UI.spacer())
+func _login_returned(_unused: String) -> void:
+	var pending = Account.take_pending()
+	if pending != null:
+		Accounts.after_login(self, pending)
+	elif Account.delete_requested:
+		Account.delete_requested = false
+		Accounts.request_delete(self)
+
+
+func _layout() -> void:
+	_frame.scale = Vector2.ONE * minf(size.y / 1280.0, size.x / 620.0)
+	_frame.position = (size - _frame.size * _frame.scale) * 0.5
+
+
+func _make_heading() -> void:
+	var tag := UI.label("C O M P A N Y    D E F E N S E", 22, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	tag.add_theme_font_override("font", preload("res://fonts/Pretendard-SemiBold.otf"))
+	_place(tag, 65, 40)
+	for x in [135, 535]:
+		var rule := ColorRect.new()
+		rule.color = UI.GOLD
+		rule.position = Vector2(x, 84)
+		rule.size = Vector2(50, 2)
+		_frame.add_child(rule)
+
+	var heading := HBoxContainer.new()
+	heading.alignment = BoxContainer.ALIGNMENT_CENTER
+	heading.add_theme_constant_override("separation", 18)
+	_place(heading, 93, 131)
+	for part in ["컴퍼니", "디펜스"]:
+		var word := UI.outlined(part, 106, Color.WHITE if part == "컴퍼니" else UI.GOLD, 12)
+		word.add_theme_color_override("font_shadow_color", Color("344575") if part == "컴퍼니" else Color("b94c18"))
+		word.add_theme_constant_override("shadow_offset_y", 8)
+		word.add_theme_constant_override("shadow_outline_size", 4)
+		heading.add_child(word)
+	heading.pivot_offset = heading.size * 0.5
+	heading.rotation_degrees = -3
+	var slogan := UI.outlined("회사는 당신을 필요로 하지 않습니다.\n하지만 당신은 월급이 필요합니다.", 28, Color("fff3db"), 6)
+	_place(slogan, 239, 78)
+
+
+func _place(control: Control, y: float, height: float, width := 720.0) -> void:
+	_frame.add_child(control)
+	control.position = Vector2((720.0 - width) * 0.5, y)
+	control.size = Vector2(width, height)
+
+
+func _make_actions() -> void:
+	var fade := GradientTexture2D.new()
+	fade.gradient = Gradient.new()
+	fade.gradient.set_color(0, Color(INK, 0))
+	fade.gradient.set_color(1, Color(INK, 0.98))
+	fade.fill_to = Vector2(0, 0.76)
+	var shade := TextureRect.new()
+	shade.texture = fade
+	_place(shade, 860, 420)
 	if Save.has_user():
-		var greet := UI.outlined("%s 님, 오늘도 화이팅!" % Save.user.name, 30, UI.GOLD, 8)
-		greet.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		greet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		v.add_child(greet)
-	var start := UI.button("출근하기" if Save.has_user() else "입사하기", UI.GOLD, _on_start, 40)
-	start.custom_minimum_size = Vector2(0, 110)
-	UI.decorate(start, "staff", 62)
-	start.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(start)
-
-	# 버튼 아래 기존 여백을 사용해 시작 버튼의 위치는 유지한다.
+		var greet := UI.outlined("%s 님, 오늘도 무사히 출근하세요!" % Save.user.name, 27)
+		greet.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_place(greet, 945, 58, 570)
+	var start := UI.button("출근하기" if Save.has_user() else "입사하기", UI.GOLD, _on_start, 46)
+	_place(start, 1010, 106, 500)
+	for state in ["normal", "hover", "pressed"]:
+		var style := UI.button_box(Color("ffe080") if state == "hover" else UI.GOLD, state == "pressed")
+		style.border_color = Color("c56a1b")
+		style.border_width_top = 4
+		style.border_width_bottom = 3 if state == "pressed" else 10
+		style.shadow_color = INK
+		style.shadow_size = 6
+		start.add_theme_stylebox_override(state, style)
+	var sound := UI.button("", Color("213153"), Callable(), 22)
+	var refresh := func(): sound.text = "소리 끔" if Save.audio_muted() else "소리 켬"
+	refresh.call()
+	sound.pressed.connect(func():
+		Save.toggle_audio_muted()
+		refresh.call())
+	_place(sound, 1145, 66, 128)
+	sound.position.x = 110
+	var manage := UI.button("계정 관리", Color("213153"), Accounts.manage.bind(self), 24)
+	_place(manage, 1145, 66, 170)
+	manage.position.x = 250
+	var help := UI.button("이용 안내", Color("213153"), Guide.resources.bind(self), 24)
+	_place(help, 1145, 66, 178)
+	help.position.x = 432
 	var version := UI.version_label()
-	add_child(version)
-	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	version.offset_top = -58
-	version.offset_bottom = -8
+	version.add_theme_font_size_override("font_size", 20)
+	version.modulate = Color("c9d3ec")
+	_place(version, 1214, 48, 600)
 
-	# 제목이 살짝 떠다니는 연출
-	title.resized.connect(func(): title.pivot_offset = title.size / 2)
-	var tw := title.create_tween().set_loops()
-	tw.tween_property(title, "position:y", -8.0, 1.6).as_relative().set_trans(Tween.TRANS_SINE)
-	tw.tween_property(title, "position:y", 8.0, 1.6).as_relative().set_trans(Tween.TRANS_SINE)
+
+func _process(delta: float) -> void:
+	_elapsed += delta
+	queue_redraw()
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), INK)
+	var s := _frame.scale.x
+	draw_set_transform(_frame.position, 0, Vector2.ONE * s)
+	draw_texture_rect(POSTER, Rect2(0, 0, 720, 1280), false)
+	# 복합기 스캐너가 점멸하고 양쪽에서 불티가 위로 흩어진다.
+	var pulse := 0.5 + 0.5 * sin(_elapsed * 3.0)
+	for i in 9:
+		draw_line(Vector2(250, 464), Vector2(460, 464), Color(1, 0.05, 0.03, 0.05 * pulse), 3 + 4 * i)
+	for i in 18:
+		var t := fposmod(_elapsed * (0.18 + 0.04 * (i % 4)) + i * 0.618, 1.0)
+		var x := 12 + (i * 67) % 145 + sin(t * 5 + i) * 20
+		var p := Vector2(x if i % 2 else 720 - x, 1190 - t * 540 - (i * 97) % 370)
+		draw_line(p, p + Vector2(4, -8), Color(1, 0.78, 0.24, sin(t * PI)), 2 + i % 3, true)
 
 
 func _notification(what: int) -> void:
@@ -78,16 +139,10 @@ func _notification(what: int) -> void:
 
 
 func _on_start() -> void:
-	if _starting:
+	if Account.redirecting:
+		UI.toast("계정을 확인하고 있습니다.")
 		return
-	if Save.has_user():
-		_starting = true
-		UI.go("res://scenes/main.tscn")
-		return
-	ask_nickname("닉네임을 입력하세요", "", func(nick: String):
-		_starting = true
-		Save.create_user(nick)
-		UI.go("res://scenes/main.tscn"))
+	Guide.require_terms(self, Accounts.first_day.bind(self))
 
 
 ## 닉네임 입력 창. 빈 값이면 기본 이름, 최대 10자. 다른 사람이 쓰는 닉네임이면 오류를 보여 주고 다시 묻는다.
@@ -105,7 +160,7 @@ static func ask_nickname(title: String, initial: String, on_done: Callable, pare
 	v.add_child(UI.label("빈칸이면 기본 이름 %s 사용" % Save.DEFAULT_NAME, 23, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	if error != "":
 		v.add_child(UI.wrap_label(error, 22, UI.DANGER))
-	v.add_child(UI.label("최대 %d자  /  실명이나 연락처는 사용하지 마세요." % Save.NICKNAME_MAX, 22, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.wrap_label("최대 %d자  /  실명이나 연락처는 사용하지 마세요." % Save.NICKNAME_MAX, 22))
 	var submit := func():
 		var nick := edit.text.strip_edges().left(Save.NICKNAME_MAX)
 		if nick == "":

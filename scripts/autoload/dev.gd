@@ -8,6 +8,8 @@ var _scenario: Node
 
 
 func _ready() -> void:
+	if not OS.has_feature("editor"):
+		return
 	var script_path := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--dev-script="):

@@ -217,6 +217,9 @@ static func open_endless_ranking(parent: Node) -> void:
 	if OS.has_feature("web"):
 		status.text = "웹 테스트에서는 순위를 등록하지 않습니다."
 		return
+	if not Account.can_sync():
+		status.text = "설정에서 Google 계정을 연동해 주세요."
+		return
 	await Account.queue_submit_endless_rank()
 	var ranks = await Account.fetch_endless_ranks()
 	if not is_instance_valid(parent) or not parent.is_inside_tree():

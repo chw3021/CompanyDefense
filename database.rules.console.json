@@ -1,25 +1,31 @@
 {
   "rules": {
+    "_deletionLocks": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": ".value"
+    },
     "saves": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid"
+        ".read": "auth != null && auth.uid === $uid && !root.child('_deletionLocks').child(auth.uid).exists()",
+        ".write": "auth != null && auth.uid === $uid && !root.child('_deletionLocks').child(auth.uid).exists()"
       }
     },
     "names": {
+      ".indexOn": ".value",
       "$key": {
-        ".read": "auth != null",
-        ".write": "auth != null && (data.exists() ? data.val() === auth.uid : newData.val() === auth.uid)",
-        ".validate": "newData.isString()"
+        ".read": "auth != null && !root.child('_deletionLocks').child(auth.uid).exists()",
+        ".write": "auth != null && !root.child('_deletionLocks').child(auth.uid).exists() && (data.exists() ? data.val() === auth.uid : newData.val() === auth.uid)",
+        ".validate": "newData.isString() && (newData.val() === auth.uid || (auth.token.firebase.sign_in_provider === 'anonymous' && newData.val().matches(/^[A-Za-z0-9_-]{1,128}$/) && !root.child('_deletionLocks').child(newData.val()).exists()))"
       }
     },
     "leaderboards": {
       "weekly": {
         "$week": {
-          ".read": "auth != null",
+          ".read": "auth != null && !root.child('_deletionLocks').child(auth.uid).exists()",
           ".indexOn": ["score"],
           "$uid": {
-            ".write": "auth != null && auth.uid == $uid && newData.exists()",
+            ".write": "auth != null && auth.uid == $uid && !root.child('_deletionLocks').child(auth.uid).exists() && newData.exists()",
             ".validate": "newData.hasChildren(['name', 'score', 'week', 'updated']) && newData.child('week').isNumber() && $week == 'w' + newData.child('week').val() && newData.child('week').val() * 604800000 + 313200000 <= now && now < newData.child('week').val() * 604800000 + 918000000 && (!data.exists() || newData.child('score').val() >= data.child('score').val())",
             "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 10" },
             "score": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 12899999 && newData.val() % 1 == 0" },
@@ -30,9 +36,9 @@
         }
       },
       "endless": {
-        ".read": "auth != null",
+        ".read": "auth != null && !root.child('_deletionLocks').child(auth.uid).exists()",
         "$uid": {
-          ".write": "auth != null && auth.uid == $uid",
+          ".write": "auth != null && auth.uid == $uid && !root.child('_deletionLocks').child(auth.uid).exists()",
           ".validate": "newData.hasChildren(['name', 'rounds', 'score', 'updated']) && newData.child('rounds').isNumber() && newData.child('score').isNumber() && newData.child('updated').isNumber() && newData.child('name').isString()"
         }
       }

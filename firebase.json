@@ -1,0 +1,8 @@
+{
+  "database": { "rules": "database.rules.json" },
+  "functions": {
+    "source": "functions",
+    "runtime": "nodejs22",
+    "ignore": ["node_modules", ".git", ".gdignore", ".env*", "*.log", "test", "coverage"]
+  }
+}

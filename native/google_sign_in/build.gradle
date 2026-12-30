@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.library' version '8.6.1'
+}
+
+android {
+    namespace 'io.github.chw3021.companydefense.signin'
+    compileSdk 36
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    compileOnly 'org.godotengine:godot:4.7.2.stable'
+    // The editor export plugin adds these dependencies to the final app as well.
+    file('addon/maven.txt').readLines('UTF-8').each { coordinate ->
+        if (coordinate.trim()) implementation coordinate.trim()
+    }
+}
+
+tasks.register('stagePlugin', Sync) {
+    dependsOn 'assembleDebug', 'assembleRelease'
+    from 'addon'
+    from(layout.buildDirectory.dir('outputs/aar')) {
+        include 'company-google-debug.aar', 'company-google-release.aar'
+    }
+    into layout.buildDirectory.dir('addons/company_google')
+    doLast {
+        ['debug', 'release'].each { variant ->
+            if (!new File(destinationDir, "company-google-${variant}.aar").isFile()) {
+                throw new GradleException("Missing AAR for ${variant}")
+            }
+        }
+    }
+}

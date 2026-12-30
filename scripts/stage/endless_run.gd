@@ -3,8 +3,9 @@ class_name EndlessRun
 extends RefCounted
 
 const VERSION := 5
-const PATH := "user://endless.run"
-const WEB_KEY := "CompanyDefense.endless"
+const Channel = preload("res://scripts/autoload/service_channel.gd")
+static var PATH := Channel.prefix + "endless.run"
+static var WEB_KEY := "CompanyDefense.live.endless" if Channel.live else "CompanyDefense.endless"
 const BATTLE_FIELDS := [
 	"life", "coins", "relics", "kills", "score", "wave_index", "wave_running", "round_left",
 	"resting", "rest_reason", "rest_coin_used", "revive_used", "revive_pending", "_crowd_warned",
@@ -41,6 +42,7 @@ static func _snapshot(battle: Battle, from_give_up: bool) -> Dictionary:
 	var data := _fields(battle, BATTLE_FIELDS)
 	data.version = VERSION
 	data.owner = Account.uid
+	data.service_channel = Channel.tag
 	data.stage_id = battle.stage_id
 	data.from_give_up = from_give_up
 	data.rng_state = battle.rng.state
@@ -143,7 +145,7 @@ static func read() -> Dictionary:
 	if text.length() <= 64 or text.substr(64).sha256_text() != text.left(64):
 		return {}
 	var data = Marshalls.base64_to_variant(text.substr(64), false)
-	if not data is Dictionary or data.get("version") not in [1, 2, 3, 4, VERSION] or data.get("owner") != Account.uid:
+	if not data is Dictionary or not Channel.matches(data) or data.get("version") not in [1, 2, 3, 4, VERSION] or data.get("owner") != Account.uid:
 		return {}
 	var id: int = data.get("stage_id", 0)
 	if not StageDefs.STAGES.has(id) or not StageDefs.is_endless(id) or not Save.is_stage_unlocked(id):

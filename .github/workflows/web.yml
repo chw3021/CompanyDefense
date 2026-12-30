@@ -44,11 +44,14 @@ jobs:
           unzip -q -j templates.tpz 'templates/web_nothreads_*' -d ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           rm godot.zip templates.tpz
 
-      - name: 공개 페이지에 안내문만 게시
+      - name: 공개 안내문과 공식 홈페이지 구성
         run: |
           mkdir public
           cp web/closed.html public/index.html
           cp web/closed.html public/404.html
+          python3 tools/package_web.py --site-only public
+          test -s public/site/privacy.html
+          test -s public/site/delete.html
       - name: 초대 테스트용 게임 빌드
         run: |
           mkdir -p build/web/bgm
@@ -63,6 +66,7 @@ jobs:
           if [ -n "$TEST_INVITE_KEY" ]; then
             node tools/package_invite.mjs build/web public/test "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           fi
+          test -z "$(find public -type f \( -name '*.pck' -o -name '*.mp3' \) -print -quit)"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: public

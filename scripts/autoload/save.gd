@@ -4,8 +4,9 @@ extends Node
 signal changed
 
 const PassDefs = preload("res://scripts/autoload/season_pass.gd")
-const SAVE_PATH := "user://save.json"
-const SETTINGS_PATH := "user://settings.cfg"
+const Channel = preload("res://scripts/autoload/service_channel.gd")
+var SAVE_PATH := Channel.prefix + "save.json"
+var SETTINGS_PATH := Channel.prefix + "settings.cfg"
 const MAX_TIME := 5
 const TIME_REFILL_SEC := 30 * 60
 const NICKNAME_MAX := 10
@@ -44,7 +45,7 @@ func _load() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
-	if typeof(parsed) != TYPE_DICTIONARY:
+	if typeof(parsed) != TYPE_DICTIONARY or not Channel.matches(parsed):
 		push_warning("저장 데이터를 읽지 못했습니다. 새로 시작합니다.")
 		return
 	user = parsed
@@ -53,17 +54,33 @@ func _load() -> void:
 	refresh_time()
 
 
-func save() -> void:
-	if user.is_empty():
-		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	f.store_string(JSON.stringify(user))
+## 복구 도중 쓰기가 실패해도 이전 저장본은 그대로 둔다.
+static func write_json(path: String, data: Dictionary) -> bool:
+	var temp := path + ".tmp"
+	var f := FileAccess.open(temp, FileAccess.WRITE)
+	if not f:
+		return false
+	f.store_string(JSON.stringify(data))
+	f.flush()
+	var ok := f.get_error() == OK
 	f.close()
+	if ok and DirAccess.rename_absolute(temp, path) == OK:
+		return true
+	DirAccess.remove_absolute(temp)
+	return false
+
+
+func save() -> bool:
+	if user.is_empty() or not write_json(SAVE_PATH, user):
+		return false
 	changed.emit()
+	return true
 
 
-func create_user(user_name: String) -> void:
+func create_user(user_name: String, new_hire := false) -> bool:
+	var previous := user
 	user = {
+		"service_channel": Channel.tag,
 		"name": user_name,
 		"gold": 1000,
 		"time": MAX_TIME,
@@ -81,13 +98,22 @@ func create_user(user_name: String) -> void:
 		"games_won": 0,
 	}
 	_normalize()
-	send_mail("입사를 환영합니다!", "컴퍼니 디펜스에 오신 것을 환영합니다.\n입사 축하금을 받아가세요.", 500, 3)
+	if new_hire:
+		user.onboarding = {"phase": "badge", "step": 0, "issued": _now(), "number": randi_range(100000, 999999)}
+	send_mail("입사를 환영합니다!", "컴퍼니 디펜스에 오신 것을 환영합니다.\n입사 축하금을 받아가세요.", 500, 3, false)
+	if new_hire:
+		user.onboarding.welcome_id = user.mails.front().id
 	apply_rich_start()
-	save()
+	if save():
+		return true
+	user = previous
+	return false
 
 
 ## 내 전용 빌드(-Me) 이거나 슈퍼계정으로 연동된 경우
 func is_rich() -> bool:
+	if Channel.live:
+		return false
 	if OS.has_feature("rich_start"):
 		return true
 	# Save 가 Account 보다 먼저 로드되므로 아직 없을 수 있다 (그때는 Account._ready 가 다시 적용한다)
@@ -108,7 +134,10 @@ func apply_rich_start() -> void:
 
 
 ## 클라우드에서 받은 데이터로 바꾼다
-func replace_user(data: Dictionary) -> void:
+func replace_user(data: Dictionary) -> bool:
+	if not Channel.matches(data):
+		return false
+	var previous := user
 	# 로컬 광고 쿨이 더 길면 유지 (구버전 클라우드에 키가 없을 때 쿨 리셋 방지)
 	var local_cool_at := int(user.get("last_reward_ad_at", 0)) if not user.is_empty() else 0
 	user = data
@@ -117,19 +146,24 @@ func replace_user(data: Dictionary) -> void:
 	if local_cool_at > cloud_cool_at:
 		user["last_reward_ad_at"] = local_cool_at
 	apply_rich_start()
-	refresh_time()
-	save()
+	refresh_time(false)
+	if save():
+		return true
+	user = previous
+	return false
 
 
 func reset() -> void:
 	EndlessRun.clear()
 	user = {}
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH + ".tmp"))
 	changed.emit()
 
 
 ## 데이터에 새 직원/취미/장비가 추가되었으면 채우고, 사라진 직원은 지운다
 func _normalize() -> void:
+	user.service_channel = Channel.tag
 	for key in ["towers", "hobbies", "equipment", "best_scores", "desk_prefs", "mythic_book"]:
 		if not user.has(key) or typeof(user[key]) != TYPE_DICTIONARY:
 			user[key] = {}
@@ -289,7 +323,7 @@ func spend_time() -> bool:
 
 
 ## 30분마다 시간 1 충전 (최대 MAX_TIME)
-func refresh_time() -> void:
+func refresh_time(persist := true) -> void:
 	if user.is_empty():
 		return
 	var now := _now()
@@ -304,7 +338,8 @@ func refresh_time() -> void:
 	if gained > 0:
 		user.time = mini(MAX_TIME, user.time + gained)
 		user.last_refill = now if user.time >= MAX_TIME else user.last_refill + gained * TIME_REFILL_SEC
-		save()
+		if persist:
+			save()
 
 
 func seconds_until_next_time() -> int:
@@ -538,7 +573,7 @@ func buy_shop_item(item_id: String) -> String:
 
 # ------------------------------------------------------------------ 메일
 
-func send_mail(title: String, content: String, gold_reward: int, time_reward: int) -> void:
+func send_mail(title: String, content: String, gold_reward: int, time_reward: int, persist := true) -> void:
 	user.mails.push_front({
 		"id": "mail_%d_%d" % [_now(), user.mails.size()],
 		"title": title,
@@ -548,7 +583,8 @@ func send_mail(title: String, content: String, gold_reward: int, time_reward: in
 		"claimed": false,
 		"sent_at": _now(),
 	})
-	save()
+	if persist:
+		save()
 
 
 static func mail_has_reward(mail: Dictionary) -> bool:
@@ -1137,12 +1173,207 @@ func export_user_json() -> String:
 	return JSON.stringify(user, "\t")
 
 
+## 클라우드와 클립보드가 같은 검사를 거친다. _normalize()는 저장본을 바꾸므로 검사가 끝난 뒤에만 호출한다.
+const MAX_USER_BYTES := 256 * 1024
+const MAX_COUNTER := 9_007_199_254_740_991  # JSON의 실수 표현으로 정확하게 전달할 수 있는 정수
+const MAX_TIMESTAMP := 253_402_300_799
+
+
+func _save_number(value: Variant, upper := MAX_COUNTER, lower := 0) -> bool:
+	if value is float:
+		if not is_finite(value) or floorf(value) != value:
+			return false
+	elif not value is int:
+		return false
+	return value >= lower and value <= upper
+
+
+## 구버전의 사용하지 않는 키도 크기와 깊이를 제한한다. 현재 저장본에는 소수나 음수를 저장하지 않는다.
+func _save_tree(value: Variant, budget: Dictionary, depth := 0) -> bool:
+	if depth > 6 or budget.left < 0:
+		return false
+	budget.left -= 4
+	if value is Dictionary or value is Array:
+		if value.size() > 512:
+			return false
+		if value is Dictionary:
+			for key in value:
+				if not (key is String or key is StringName) or str(key).length() > 64:
+					return false
+				budget.left -= str(key).to_utf8_buffer().size()
+				if not _save_tree(value[key], budget, depth + 1):
+					return false
+		else:
+			for item in value:
+				if not _save_tree(item, budget, depth + 1):
+					return false
+	elif value is String:
+		if value.length() > 4096:
+			return false
+		budget.left -= value.to_utf8_buffer().size()
+	elif not value is bool and not _save_number(value):
+		return false
+	return budget.left >= 0
+
+
+func _valid_mail(mail: Variant) -> bool:
+	if not mail is Dictionary or not mail.get("claimed") is bool or not mail.get("ad_bonus", false) is bool:
+		return false
+	if not mail.get("title") is String or mail.title.length() > 120 or not mail.get("content") is String:
+		return false
+	return mail.get("id", "") is String and _save_number(mail.get("sent_at", 0), MAX_TIMESTAMP) \
+			and _save_number(mail.get("gold"), 1_000_000_000) and _save_number(mail.get("time"), 1_000_000)
+
+
+func _valid_progress(data: Dictionary) -> bool:
+	var state: Dictionary = data.get("onboarding", {})
+	if not state.is_empty():
+		if state.get("phase") not in ["badge", "training", "reward", "complete"]:
+			return false
+		if state.phase != "complete" and not state.has_all(["issued", "number"]):
+			return false
+		if not _save_number(state.get("number", 100000), 999999, 100000) or not _save_number(state.get("issued", 0), MAX_TIMESTAMP):
+			return false
+		if not _save_number(state.get("step", 0), 8) or not state.get("welcome_id", "") is String:
+			return false
+	var audit: Dictionary = data.get("audit", {})
+	if not audit.is_empty():
+		if not _save_number(audit.get("week"), 500000) or not _save_number(audit.get("score"), 1_000_000_000):
+			return false
+		if not _save_number(audit.get("waves"), 1000) or not audit.get("won") is bool:
+			return false
+	var ads: Dictionary = data.get("ads_daily", {})
+	if not ads.get("date", "") is String or not _save_number(ads.get("time", 0), TIME_AD_DAILY_MAX) or not _save_number(ads.get("corp", 0), CORP_AD_DAILY_MAX):
+		return false
+	var pass_row: Dictionary = data.get("pass", {})
+	if not _save_number(pass_row.get("season", 0)) or not pass_row.get("premium", false) is bool:
+		return false
+	if not _save_number(pass_row.get("xp", 0), PassDefs.MAX_LEVEL * PassDefs.XP_PER_LEVEL):
+		return false
+	for key in ["claimed_free", "claimed_prem"]:
+		var claims = pass_row.get(key, [])
+		if not claims is Array or claims.size() > PassDefs.MAX_LEVEL:
+			return false
+		for level in claims:
+			if not _save_number(level, PassDefs.MAX_LEVEL, 1):
+				return false
+	return true
+
+
+func _valid_missions(data: Dictionary) -> bool:
+	for entry in Missions.ACHIEVEMENTS:
+		# 구버전 누적 통계가 최상위에 있으면 Missions.stat_value()에서 우선 사용한다.
+		if not _save_number(data.get(entry.stat, 0)):
+			return false
+		if not _save_number(data.get("achievements", {}).get(entry.id, 0), entry.tiers.size()):
+			return false
+	var daily: Dictionary = data.get("daily", {})
+	if daily.is_empty():
+		return true
+	if not daily.get("date") is String or not daily.get("bonus_claimed") is bool or not daily.get("bonus_ad", false) is bool:
+		return false
+	if not daily.get("missions") is Array or daily.missions.size() != Missions.DAILY_COUNT:
+		return false
+	for mission in daily.missions:
+		if not mission is Dictionary or not mission.get("id") is String or Missions.daily_def(mission.id).is_empty():
+			return false
+		if not _save_number(mission.get("progress")) or not mission.get("claimed") is bool or not mission.get("ad_bonus", false) is bool:
+			return false
+	return true
+
+
+func _valid_desks(desks: Dictionary) -> bool:
+	for layout in desks.values():
+		# 첫 버전은 슬롯 없이 책상 좌표 배열을 바로 저장했다.
+		var slots = {"0": layout} if layout is Array else layout
+		if not slots is Dictionary or slots.size() > DESK_SLOTS:
+			return false
+		for slot in slots:
+			if str(slot).length() != 1 or not str(slot).is_valid_int() or int(str(slot)) >= DESK_SLOTS:
+				return false
+			var cells = slots[slot]
+			if not cells is Array or cells.size() > 100:
+				return false
+			for cell in cells:
+				if not cell is String or cell.length() != 3 or cell[1] != "," or not cell[0].is_valid_int() or not cell[2].is_valid_int():
+					return false
+	return true
+
+
+func valid_user(data: Variant) -> bool:
+	if not data is Dictionary or not Channel.matches(data) or not data.has_all(["name", "gold", "time", "towers"]) or not _save_tree(data, {"left": MAX_USER_BYTES}):
+		return false
+	if not data.name is String or data.name.strip_edges().is_empty() or data.name.length() > NICKNAME_MAX:
+		return false
+	for i in data.name.length():
+		if data.name.unicode_at(i) < 32:
+			return false
+	var limits := {"gold": 1_000_000_000_000, "time": 100_000_000, "corp_card": 100_000_000,
+			"last_refill": MAX_TIMESTAMP, "last_reward_ad_at": MAX_TIMESTAMP, "max_cleared": StageDefs.CAMPAIGN.size(),
+			"equipment_version": 2, "corp_card_seeded": 1, "high_score": MAX_COUNTER, "round_best": 100_000_000}
+	for key in limits:
+		if not _save_number(data.get(key, 0), limits[key]):
+			return false
+	if not data.get("ads_removed", false) is bool or not data.get("frame", "") is String or not data.get("mythic_goal", "") is String:
+		return false
+	for key in ["towers", "equipment", "hobbies", "best_scores", "stage_stars", "desk_prefs", "mythic_book",
+			"stats", "achievements", "achievement_ad", "daily", "ads_daily", "pass", "office_style", "story_seen", "onboarding", "audit"]:
+		if not data.get(key, {}) is Dictionary:
+			return false
+	for key in ["mails", "seen_enemies", "executive_skills"]:
+		if not data.get(key, []) is Array:
+			return false
+	for mail in data.get("mails", []):
+		if not _valid_mail(mail):
+			return false
+	for id in data.get("seen_enemies", []) + data.get("executive_skills", []):
+		if not id is String or id.length() > 64:
+			return false
+	if data.has("executive_skills") and not Battle.Orders.valid(data.executive_skills):
+		return false
+	for key in ["stage_stars", "best_scores", "desk_prefs"]:
+		for id in data.get(key, {}):
+			var stage := str(id)
+			if stage.length() > 3 or not stage.is_valid_int() or not StageDefs.STAGES.has(int(stage)):
+				return false
+	for key in ["story_seen", "achievement_ad"]:
+		for flag in data.get(key, {}).values():
+			if not flag is bool:
+				return false
+	for style in data.get("office_style", {}).values():
+		if not style is String or style.length() > 64:
+			return false
+	for row in data.get("mythic_book", {}).values():
+		if not row is Dictionary or not _save_number(row.get("count"), MAX_COUNTER, 1):
+			return false
+		if not _save_number(row.get("damage", 0)) or not _save_number(row.get("kills", 0)):
+			return false
+	var levels := {"towers": GameData.MAX_TOWER_LEVEL, "equipment": GameData.MAX_EQUIPMENT_LEVEL,
+			"hobbies": 1_000_000, "stage_stars": 3, "best_scores": MAX_COUNTER, "stats": MAX_COUNTER, "achievements": MAX_COUNTER}
+	for key in levels:
+		for level in data.get(key, {}).values():
+			if not _save_number(level, levels[key], 1 if key in ["towers", "hobbies"] else 0):
+				return false
+	return _valid_progress(data) and _valid_missions(data) and _valid_desks(data.get("desk_prefs", {}))
+
+
+func parse_user_json(text: Variant) -> Dictionary:
+	if not text is String or text.length() > MAX_USER_BYTES or text.to_utf8_buffer().size() > MAX_USER_BYTES:
+		return {}
+	var json := JSON.new()
+	if json.parse(text.strip_edges()) != OK or not valid_user(json.data):
+		return {}
+	return json.data
+
+
 func import_user_json(text: String) -> String:
-	var parsed = JSON.parse_string(text.strip_edges())
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return "형식이 올바르지 않습니다."
-	if String(parsed.get("name", "")).strip_edges() == "":
-		return "닉네임이 없는 데이터입니다."
-	replace_user(parsed)
+	if Channel.live:
+		return "정식 서비스에서는 클라우드 복구만 지원합니다."
+	var parsed := parse_user_json(text)
+	if parsed.is_empty():
+		return "저장 데이터의 형식이나 내용이 올바르지 않습니다."
+	if not replace_user(parsed):
+		return "복구할 공간이 부족하거나 기록할 수 없습니다."
+	EndlessRun.clear()
 	return ""
 
