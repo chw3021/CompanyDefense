@@ -26,3 +26,10 @@ exports.purgeDeletionLocks = onSchedule({ region, schedule: "every 60 minutes" }
     throw new Error("Deletion lock cleanup failed");
   }
 });
+
+const { rankHandler } = require("./rank");
+exports.submitRank = onRequest({ region, invoker: "public", timeoutSeconds: 20 }, (req, res) =>
+  rankHandler({
+    db: getDatabase(app), auth: getAuth(app),
+    channel: process.env.GCLOUD_PROJECT === "company-defense" ? "test" : "live",
+  })(req, res));

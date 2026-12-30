@@ -242,13 +242,13 @@ func _open(id: String) -> void:
 		if level >= GameData.MAX_TOWER_LEVEL:
 			return false
 		var cost := GameData.tower_upgrade_cost(t, level)
-		if not Save.spend_gold(cost):
+		if Save.gold() < cost:
 			UI.toast("골드가 부족합니다", UI.DANGER)
 			return false
+		if not Save.buy_level("towers", id, cost):
+			return false
 		spending.gold += cost
-		Save.user.towers[id] = level + 1
 		UI.celebrate(portrait)
-		Save.save()
 		refresh.call()
 		_set_filter(_filter)
 		return true

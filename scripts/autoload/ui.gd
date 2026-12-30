@@ -34,6 +34,21 @@ var _update_announced := ""
 var _updated := false
 
 
+## 고정 비율 화면을 노치와 홈 표시줄 안쪽으로 맞춘다.
+func fit_frame(frame: Control, area: Vector2, width := 720.0) -> void:
+	var rect := Rect2(Vector2.ZERO, area)
+	if OS.has_feature("mobile"):
+		var screen := Vector2(DisplayServer.screen_get_size())
+		var safe := Rect2(DisplayServer.get_display_safe_area())
+		if screen.x > 0 and screen.y > 0 and safe.has_area():
+			var scale := area / screen
+			rect = rect.intersection(Rect2(safe.position * scale, safe.size * scale))
+			width = frame.size.x
+	if rect.has_area():
+		frame.scale = Vector2.ONE * minf(rect.size.x / width, rect.size.y / frame.size.y)
+		frame.position = rect.get_center() - frame.size * frame.scale * 0.5
+
+
 func _ready() -> void:
 	_version = "v" + str(ProjectSettings.get_setting("application/config/version"))
 	if OS.has_feature("web"):

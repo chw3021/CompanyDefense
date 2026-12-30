@@ -271,12 +271,7 @@ func _fill_pass() -> void:
 
 
 func _claim_all() -> void:
-	var count := 0
-	var highest := SeasonPass.level_from_xp(Save.pass_data().xp)
-	for level in range(1, highest + 1):
-		for premium in [false, true]:
-			if Save.claim_pass_reward(level, premium):
-				count += 1
+	var count := Save.claim_all_pass()
 	if count > 0:
 		UI.toast("패스 보상 %d개를 받았습니다." % count, UI.GOLD)
 	_rebuild()
@@ -351,7 +346,7 @@ func _offer_premium_purchase() -> void:
 				if main:
 					main.refresh_top_bar()
 			else:
-				UI.toast("법인카드가 부족합니다.", UI.WARN)],
+				UI.toast("구매를 완료하지 못했습니다. 잔액과 저장 공간을 확인하세요.", UI.WARN)],
 	], main if main else self)
 
 

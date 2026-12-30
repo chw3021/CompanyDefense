@@ -382,6 +382,8 @@ func _build_hud() -> Control:
 	row.add_child(UI.icon_texture(UI.symbol("printer" if battle.loop else "heart"), 34))
 	_life_label = UI.label("", 26)
 	_life_label.custom_minimum_size.x = 72 if battle.loop else 36
+	if battle.loop:
+		_life_label.add_theme_font_size_override("font_size", 22)
 	_life_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	row.add_child(_life_label)
 	# 코인은 줄어들지 않는 알약: 웨이브/버튼에 폭을 빼앗겨도 숫자가 남는다
@@ -1336,6 +1338,8 @@ func _refresh_hud() -> void:
 	if battle.loop:
 		var n := battle.alive_count()
 		_life_label.text = "%d/%d" % [n, battle.max_enemies]
+		if _life_label.text.length() > 7:
+			_life_label.text = "%d/%s" % [n, UI.compact_num(battle.max_enemies)]
 		var ratio := float(n) / battle.max_enemies
 		_life_label.add_theme_color_override("font_color", UI.DANGER if ratio >= 0.8 else (UI.WARN if ratio >= 0.5 else UI.TEXT))
 	else:
@@ -1344,6 +1348,7 @@ func _refresh_hud() -> void:
 			_pulse(_life_label, UI.DANGER)
 		_last_life = battle.life
 	_coin_label.text = str(battle.coins) if battle.coins < 1000000 else UI.compact_num(battle.coins)
+	_coin_label.add_theme_font_size_override("font_size", 21 if _coin_label.text.length() >= 5 else 26)
 	# 특수문자(/ 등)는 웹 폰트에서 깨져 보일 수 있어 ASCII만 쓴다
 	if battle.loop:
 		if battle.wave_running:
@@ -1961,6 +1966,23 @@ func _on_game_over(won: bool, summary: Dictionary) -> void:
 	v.add_child(stats)
 	if summary.gold > 0:
 		UI.celebrate(gold_value)
+	if Save.pending_save:
+		var retry_save := UI.button("기기 저장 실패 · 다시 저장", UI.WARN, Callable(), 26)
+		retry_save.pressed.connect(func():
+			if not Save.pending_save or Save.save():
+				retry_save.hide())
+		v.add_child(retry_save)
+	if not won and not battle.endless:
+		var tip := "같은 등급의 직원을 합쳐 승진시키고, 길이 꺾이는 곳에 배치해 보세요."
+		if int(summary.hires) < 3:
+			tip = "전투 초반에는 코인으로 직원을 여러 명 고용해 길목을 지켜 보세요."
+		elif StageDefs.number(battle.stage_id) >= 7:
+			tip = "고등급 직원이 많은 팀부터 강화하세요. 보스가 남긴 유물로 특수 직원을 고용하고 신화표에서 각성을 확인하세요."
+		elif not summary.bosses.is_empty():
+			tip = "상세 통계에서 보스의 남은 체력을 확인하고, 방어가 약한 유형의 공격을 늘려 보세요."
+		elif int(summary.merges) > 0:
+			tip = "승진한 직원에게 공격이 집중되도록 사거리 안에 길이 많이 들어오는 자리를 골라 보세요."
+		v.add_child(UI.wrap_label("다음 도전  ·  " + tip, 24, UI.MUTED))
 	var mvp := ReportView.mvp_text(summary)
 	if not mvp.is_empty():
 		v.add_child(UI.wrap_label(mvp, 25, UI.GOLD))

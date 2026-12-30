@@ -319,9 +319,7 @@ func open_mailbox() -> void:
 	var scroll := UI.bind_modal_scroll(UI.scroll(list), 560, clampi(Save.user.mails.size() * 235, 235, 560))
 	var actions := UI.hbox(10)
 	var claim_all := UI.button("모두 받기", UI.SUCCESS, func():
-		for mail in Save.user.mails.duplicate():
-			if Save.mail_has_reward(mail) and not mail.claimed:
-				Save.claim_mail(mail)
+		Save.claim_all_mail()
 		refresh_top_bar()
 		_fill_mails(list), 26)
 	var manage := UI.button("메일 관리", UI.CARD_HI, func():
@@ -347,7 +345,8 @@ func open_mailbox() -> void:
 
 
 func _mail_claim(mail: Dictionary, list: VBoxContainer) -> void:
-	Save.claim_mail(mail)
+	if not Save.claim_mail(mail):
+		return
 	UI.toast("보상을 받았습니다!", UI.GOLD)
 	refresh_top_bar()
 	_fill_mails(list)

@@ -82,8 +82,10 @@ func _ready() -> void:
 		display_name = data.get("name", "")
 		photo_url = data.get("photo", "")
 		_refresh_token = data.get("refresh_token", "")
-		sync_pending = data.get("sync_pending", false) or not Save.has_user() or not Guide.accepted("online")
+		sync_pending = data.get("sync_pending", false) or not Save.has_user() or not Save.recovery_notice.is_empty() or not Guide.accepted("online")
 		_etag = data.get("etag", "")
+		if not Save.recovery_notice.is_empty():
+			_save_account()
 	var anon = JSON.parse_string(FileAccess.get_file_as_string(ANON_PATH)) if FileAccess.file_exists(ANON_PATH) else null
 	if anon is Dictionary and anon.has("uid") and anon.has("refresh_token"):
 		_anon = {"uid": anon.uid, "refresh_token": anon.refresh_token}
@@ -502,13 +504,13 @@ func download() -> Variant:
 
 
 func upload() -> bool:
-	if Save.user.is_empty() or _uploading or not can_sync():
+	if Save.pending_save or Save.user.is_empty() or _uploading or not can_sync():
 		return false
 	_uploading = true
 	var owner := uid
 	var ok := await _write_save(owner)
 	_uploading = false
-	if ok and uid == owner:
+	if ok and uid == owner and Dev._scenario == null:
 		await submit_endless_rank()
 		await submit_weekly_rank(Weekly.index())
 	return ok
@@ -569,7 +571,8 @@ func delete_data(remote_only := false) -> String:
 		Save.reset()
 		Save.settings.clear()
 		# 설정과 임시 파일까지 지워졌는지 확인한다. 실패하면 완료로 안내하지 않는다.
-		var paths := [Save.SETTINGS_PATH, Save.SAVE_PATH, Save.SAVE_PATH + ".tmp",
+		var paths := [Save.SAVE_PATH + ".bak", Save.SAVE_PATH + ".bak2", Save.SAVE_PATH + ".damaged",
+				Save.SAVE_PATH + ".bak.tmp", Save.SAVE_PATH + ".bak2.tmp", Save.SETTINGS_PATH, Save.SAVE_PATH, Save.SAVE_PATH + ".tmp",
 				ACCOUNT_PATH, ACCOUNT_PATH + ".tmp", ANON_PATH, AVATAR_PATH, Channel.prefix + "account_state.txt",
 				EndlessRun.PATH, EndlessRun.PATH + ".tmp"]
 		var failed := false
@@ -602,16 +605,25 @@ func submit_weekly_rank(week: int) -> bool:
 	var s := await _name_session()
 	if s.is_empty() or week != Weekly.index() or Weekly.best(week) <= 0:
 		return false
-	var body := {"name": str(Save.user.get("name", Save.DEFAULT_NAME)), "score": Weekly.best(week),
-		"week": week, "updated": _now()}
-	var record := [s.uid, week, body.score, body.name]
+	var record := [s.uid, week, Weekly.best(week), Save.user.name]
 	if record == _weekly_sent:
 		return true
-	var response := await _request(HTTPClient.METHOD_PUT,
-			"%s/leaderboards/weekly/w%d/%s.json?auth=%s" % [DB_URL, week, s.uid, s.token], JSON.stringify(body))
-	if response.code == 200:
-		_weekly_sent = record
-	return response.code == 200
+	var row := await _publish_rank(s, "weekly")
+	if row.get("week") != week or row.get("score", -1) < record[2]:
+		return false
+	_weekly_sent = record
+	return true
+
+
+func _publish_rank(session: Dictionary, mode: String) -> Dictionary:
+	if Save.pending_save or not can_sync() or session.uid != uid:
+		return {}
+	var url := DELETE_URL.trim_suffix("deleteAccount") + "submitRank"
+	var result := await _request(HTTPClient.METHOD_POST, url, JSON.stringify({"mode": mode}),
+			["Authorization: Bearer " + session.token, "Content-Type: application/json"])
+	if result.code == 200 and result.data is Dictionary and session.uid == uid:
+		return result.data
+	return {}
 
 
 func fetch_weekly_ranks(week: int) -> Variant:
@@ -627,14 +639,6 @@ func fetch_weekly_ranks(week: int) -> Variant:
 
 # ------------------------------------------------------------------ 무한 야근 랭킹
 # RTDB 경로: leaderboards/endless/{uid} = {name, rounds, score, updated}
-# Firebase 규칙 예:
-#   "leaderboards": { "endless": {
-#     ".read": "auth != null",
-#     "$uid": { ".write": "auth != null && auth.uid == $uid",
-#       ".validate": "newData.hasChildren(['name','rounds','score','updated'])" } } }
-
-## 현재 세이브의 최고 라운드를 랭킹에 올린다. 성공하면 true
-## 실패 시 콘솔 스팸을 막기 위해 401/403 은 한 줄만 남긴다
 func submit_endless_rank() -> bool:
 	if Save.user.is_empty() or Dev._scenario != null:
 		return false
@@ -644,21 +648,8 @@ func submit_endless_rank() -> bool:
 	var s := await _name_session()
 	if s.is_empty():
 		return false
-	var body := {
-		"name": str(Save.user.get("name", Save.DEFAULT_NAME)),
-		"rounds": rounds,
-		"score": int(Save.user.best_scores.get("4", 0)),
-		"updated": _now(),
-	}
-	# ID 토큰은 ?auth= 만 인정 (Bearer 는 서비스계정용 → 401). saves 와 동일하게 원문 토큰.
-	var r := await _request(HTTPClient.METHOD_PUT,
-			"%s/leaderboards/endless/%s.json?auth=%s" % [DB_URL, s.uid, s.token], JSON.stringify(body))
-	if r.code == 200:
-		return true
-	# 규칙 미설정(401/403)은 매 판마다 찍지 않는다
-	if r.code != 401 and r.code != 403:
-		push_warning("무한 야근 랭킹 등록 실패: %d" % r.code)
-	return false
+	var row := await _publish_rank(s, "endless")
+	return row.get("rounds", 0) >= rounds
 
 
 ## await 없이 호출해도 Account 쪽에서 끝까지 돌아가게 한다
@@ -740,6 +731,8 @@ func _request(method: int, url: String, body := "", headers: Array = []) -> Dict
 	req.queue_free()
 	var etag := ""
 	for header in res[2]:
+		if str(header).to_lower().begins_with("date:") and int(res[1]) == 200:
+			Save.sync_clock(str(header).substr(5).strip_edges())
 		if str(header).to_lower().begins_with("etag:"):
 			etag = str(header).substr(5).strip_edges()
 	var text: String = res[3].get_string_from_utf8()

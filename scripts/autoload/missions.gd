@@ -53,11 +53,11 @@ const SESSION_KEYS := ["kills", "boss_kills", "merges", "hires", "skills", "max_
 
 
 static func today() -> String:
-	return Time.get_date_string_from_system()
+	return Time.get_date_string_from_unix_time(Save.service_time() + Time.get_time_zone_from_system().bias * 60)
 
 
 static func seconds_until_reset() -> int:
-	var t := Time.get_time_dict_from_system()
+	var t := Time.get_time_dict_from_unix_time(Save.service_time() + Time.get_time_zone_from_system().bias * 60)
 	return 86400 - (int(t.hour) * 3600 + int(t.minute) * 60 + int(t.second))
 
 

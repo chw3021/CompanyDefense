@@ -37,12 +37,12 @@ firebase.cmd emulators:exec --only database --project demo-company-defense "node
 
 - Firebase의 [Blaze 요금제](https://firebase.google.com/docs/functions/get-started), [Node.js 22 런타임](https://firebase.google.com/docs/functions/manage-functions), Cloud Scheduler API를 준비한다. [예약 함수 비용 안내](https://firebase.google.com/docs/functions/schedule-functions)에 따르면 Cloud Scheduler 작업은 Google 계정당 3개까지 무료이며 초과 작업은 개당 월 0.10달러다. 함수 실행과 DB, 네트워크 사용량 등에 따라 별도 비용이 발생할 수 있다.
 - 앱의 Firebase 프로젝트와 기본 RTDB 인스턴스가 일치하는지 확인한다. 실행 서비스 계정에 필요한 [Firebase 권한](https://firebase.google.com/docs/projects/iam/roles-predefined-product)을 부여한다. 삭제 함수에는 Auth 사용자 조회·삭제와 RTDB 읽기·쓰기가 필요하고, 예약 함수에는 RTDB 읽기·쓰기가 필요하다. 런타임의 기본 인증 정보를 사용하며 [REST 조회 시 액세스 토큰은 헤더](https://firebase.google.com/docs/database/rest/auth)로 보낸다.
-- [Firebase CLI 배포](https://firebase.google.com/docs/cli)는 기존 콘솔 규칙을 덮어쓴다. `database.rules.json`과 콘솔 복사용 `database.rules.console.json`은 같은 내용으로 유지한다. 규칙을 먼저 배포하고 인덱스 준비를 확인한 후 두 함수를 함께 반영한다.
+- [Firebase CLI 배포](https://firebase.google.com/docs/cli)는 기존 콘솔 규칙을 덮어쓴다. `database.rules.json`과 콘솔 복사용 `database.rules.console.json`은 같은 내용으로 유지한다. 먼저 함수 세 개를 반영하고, 순위 직접 쓰기를 차단하는 규칙과 새 클라이언트를 함께 전환한다. 구버전 클라이언트의 순위 등록은 이 규칙에서 거절된다. 테스트 프로젝트의 에뮬레이터와 실제 연동 환경에서 별도로 검증한다.
 
 ```powershell
 $projectId = "<배포할 Firebase 프로젝트 ID>"
+firebase.cmd deploy --project $projectId --only "functions:deleteAccount,functions:purgeDeletionLocks,functions:submitRank"
 firebase.cmd deploy --project $projectId --only database
-firebase.cmd deploy --project $projectId --only "functions:deleteAccount,functions:purgeDeletionLocks"
 ```
 
 배포 결과의 `deleteAccount` HTTPS 주소를 게임의 `Account.DELETE_URL`과 대조한다. 외부에서 호출할 수 있는 함수는 삭제 요청용 HTTPS 함수다. 예약 정리는 Cloud Scheduler로만 실행한다. 테스트 계정의 재인증, 닉네임 양도, 복수 주차 순위 삭제, 타인 기록 보존, 잠금 자동 정리를 확인한 후 실제 서비스에 연결한다.

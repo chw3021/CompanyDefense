@@ -62,6 +62,7 @@ var _shake := 0.0
 var _red_flash := 0.0
 
 var _press_tower: Tower
+var _dense := false
 var _dragging := false
 var _drag_pos := Vector2.ZERO
 var _press_pos := Vector2.ZERO
@@ -116,6 +117,11 @@ func setup(p_battle: Battle) -> void:
 func _process(delta: float) -> void:
 	var count := battle.enemies.size() + battle.towers.size()
 	crowded = count >= (68 if crowded else 86)
+	# 대규모 전투에서만 장식 효과를 줄인다. 설정과 전투 시뮬레이션은 유지한다.
+	var dense := count >= (110 if _dense else 145)
+	if dense != _dense:
+		_dense = dense
+		apply_effect_settings()
 	var dt := 0.0 if battle.setup_frozen() else delta * battle.speed
 	_update_fx(dt)
 	_dyn.queue_redraw()
@@ -468,19 +474,23 @@ func _draw_tower(t: Tower) -> void:
 	var alpha := 0.35 if (_dragging and _press_tower == t) else 1.0
 	# 부서색 받침은 칸에 고정하고 등급 고리와 별은 직원의 동작을 따라간다.
 	var seat := Rect2(base, Vector2.ONE * c).grow(-c * 0.055)
-	_rounded(seat, Color(team_color.darkened(0.50), alpha), 11)
-	_rounded(Rect2(seat.position + Vector2(2, 2), seat.size - Vector2(4, 8)), Color(team_color.lightened(0.28), alpha), 9)
-	if not _desks.is_empty():
-		_outline(seat, Color(Color(_desks[1]), alpha), 10, 5)
+	if _dense and battle.selected != t:
+		_rounded(seat, Color(team_color, alpha), 10)
+	else:
+		_rounded(seat, Color(team_color.darkened(0.50), alpha), 11)
+		_rounded(Rect2(seat.position + Vector2(2, 2), seat.size - Vector2(4, 8)), Color(team_color.lightened(0.28), alpha), 9)
+		if not _desks.is_empty():
+			_outline(seat, Color(Color(_desks[1]), alpha), 10, 5)
 	var shade := 0.55 if t.stun_left > 0 else 1.0  # 통화 중이면 어둡게
 	var progress := t.attack_progress()
 	var lunge := _lunge(t)
 	# 발판: 부서색 원판에 등급색 테두리. 등급이 높을수록 두껍고, 4등급부터는 바깥에 반짝이는 고리
 	var foot := Vector2(center_x, base.y + c * 0.7) + lunge
 	var ring := c * 0.34
-	_ellipse(foot + Vector2(0, c * 0.03), ring + 3, FOOT_SQUASH, Color(0, 0, 0, 0.35 * alpha))
-	_ellipse(foot, ring + 2, FOOT_SQUASH, Color(team_color.darkened(0.45), alpha))
-	_ellipse_ring(foot, ring + 1, Color(0.08, 0.06, 0.12, alpha), 5 + t.grade)
+	if not _dense or battle.selected == t:
+		_ellipse(foot + Vector2(0, c * 0.03), ring + 3, FOOT_SQUASH, Color(0, 0, 0, 0.35 * alpha))
+		_ellipse(foot, ring + 2, FOOT_SQUASH, Color(team_color.darkened(0.45), alpha))
+		_ellipse_ring(foot, ring + 1, Color(0.08, 0.06, 0.12, alpha), 5 + t.grade)
 	if t.grade >= GameData.MYTHIC_GRADE and not crowded:
 		# 신화: 무지갯빛이 빙글빙글 도는 테두리와 은은한 후광
 		var spin := Time.get_ticks_msec() / 600.0
@@ -708,6 +718,8 @@ func _draw_enemy_hud(e: Enemy) -> void:
 	var bar := Rect2(clampf(p.x - bar_w / 2, 2, map_size - bar_w - 2), maxf(3, p.y - h / 2 - 12), bar_w, 8)
 	var hp := e.hp_ratio()
 	if crowded and not e.is_boss() and e.shield <= 0 and absf(e.pdef - e.mdef) < WEAK_GAP:
+		if _dense and hp >= 1.0:
+			return
 		ci.draw_rect(bar.grow(1), Color(0, 0, 0, 0.7))
 		ci.draw_rect(Rect2(bar.position, Vector2(bar_w * hp, 8)), UI.SUCCESS if hp > 0.5 else UI.DANGER)
 		return
@@ -1052,6 +1064,8 @@ const DMG_MAGIC := Color("8fc8ff")
 func apply_effect_settings() -> void:
 	_effect_alpha = Save.effect_alpha()
 	_fx_quality = Save.effect_quality()
+	if _dense and _fx_quality == Save.FX_ON:
+		_fx_quality = Save.FX_MIN
 	if _fx_quality == Save.FX_OFF:
 		_fx.clear()
 		_dmg.clear()
@@ -1681,6 +1695,9 @@ func handle_input(event: InputEvent) -> void:
 		return
 	var local: Vector2 = event.position
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.canceled or (not event.pressed and not Rect2(0, 0, map_size, map_size).has_point(local)):
+			cancel_drag()
+			return
 		if event.pressed:
 			if not Rect2(0, 0, map_size, map_size).has_point(local):
 				return

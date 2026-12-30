@@ -198,6 +198,7 @@ func _open_new_stage(id: int) -> void:
 		_start_with_coin_ad(id), 26)
 	UI.decorate(ad, "ad")
 	ad.custom_minimum_size.y = 76
+	ad.visible = Ads.can_show_rewarded()
 	body.add_child(ad)
 	var buttons := [["취소", UI.CARD_HI]]
 	ctx.modal = UI.modal(StageDefs.STAGES[id].name, body, buttons, main)

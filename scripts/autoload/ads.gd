@@ -12,11 +12,11 @@ func set_live_battle(active: bool) -> void:
 
 ## 전투 중이 아니면 보상 플로우 가능. ads_removed 면 실제 광고 없이 즉시 성공 처리.
 func can_show_rewarded() -> bool:
-	return not live_battle
+	return not live_battle and (not Save.Channel.live or Save.ads_removed())
 
 
 func can_show_banner() -> bool:
-	return not live_battle and Save.has_user() and not Save.ads_removed()
+	return not Save.Channel.live and not live_battle and Save.has_user() and not Save.ads_removed()
 
 
 ## 판 종료·미션/메일 추가보상은 로비 광고 공용 쿨과 분리한다. (미션 여러 개면 연속 시청이 막히면 안 됨)
@@ -26,6 +26,9 @@ const COOLDOWN_EXEMPT := ["revive", "gold_double", "mission_bonus", "mail_bonus"
 ## placement 은 로깅/추후 AdMob 유닛 매핑용. 성공 시 true.
 ## ponytail: 실기기 AdMob 플러그인으로 교체. 천장 = 테스트 즉시 성공 / 광고 제거 시 즉시 성공.
 func show_rewarded(placement: String) -> bool:
+	if Save.Channel.live and not Save.ads_removed():
+		UI.toast("광고 보상은 현재 이용할 수 없습니다.", UI.WARN)
+		return false
 	if not can_show_rewarded():
 		UI.toast("전투가 끝난 뒤에 광고를 볼 수 있습니다.", UI.WARN)
 		return false
@@ -40,8 +43,11 @@ func show_rewarded(placement: String) -> bool:
 		if not skip_cool:
 			Save.mark_reward_ad()
 		return true
-	UI.toast("광고 시청 중 (%s)" % _label(placement), UI.MUTED)
+	UI.toast("테스트 보상 지급 중 (%s)" % _label(placement), UI.MUTED)
 	await get_tree().create_timer(0.4).timeout
+	if Save.Channel.live and not Save.ads_removed():
+		UI.toast("광고 보상은 현재 이용할 수 없습니다.", UI.WARN)
+		return false
 	if not can_show_rewarded():
 		UI.toast("전투가 끝난 뒤에 광고를 볼 수 있습니다.", UI.WARN)
 		return false

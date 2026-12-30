@@ -8,7 +8,20 @@
     "saves": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid && !root.child('_deletionLocks').child(auth.uid).exists()",
-        ".write": "auth != null && auth.uid === $uid && !root.child('_deletionLocks').child(auth.uid).exists()"
+        ".write": "auth != null && auth.uid === $uid && !root.child('_deletionLocks').child(auth.uid).exists()",
+        ".validate": "newData.hasChildren(['name','data','updated'])",
+        "data": {
+          ".validate": "newData.isString() && newData.val().length <= 262144"
+        },
+        "name": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"
+        },
+        "updated": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 253402300799"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "names": {
@@ -23,23 +36,18 @@
       "weekly": {
         "$week": {
           ".read": "auth != null && !root.child('_deletionLocks').child(auth.uid).exists()",
-          ".indexOn": ["score"],
+          ".indexOn": [
+            "score"
+          ],
           "$uid": {
-            ".write": "auth != null && auth.uid == $uid && !root.child('_deletionLocks').child(auth.uid).exists() && newData.exists()",
-            ".validate": "newData.hasChildren(['name', 'score', 'week', 'updated']) && newData.child('week').isNumber() && $week == 'w' + newData.child('week').val() && newData.child('week').val() * 604800000 + 313200000 <= now && now < newData.child('week').val() * 604800000 + 918000000 && (!data.exists() || newData.child('score').val() >= data.child('score').val())",
-            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 10" },
-            "score": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 12899999 && newData.val() % 1 == 0" },
-            "week": { ".validate": "newData.isNumber() && newData.val() % 1 == 0" },
-            "updated": { ".validate": "newData.isNumber()" },
-            "$other": { ".validate": false }
+            ".write": false
           }
         }
       },
       "endless": {
         ".read": "auth != null && !root.child('_deletionLocks').child(auth.uid).exists()",
         "$uid": {
-          ".write": "auth != null && auth.uid == $uid && !root.child('_deletionLocks').child(auth.uid).exists()",
-          ".validate": "newData.hasChildren(['name', 'rounds', 'score', 'updated']) && newData.child('rounds').isNumber() && newData.child('score').isNumber() && newData.child('updated').isNumber() && newData.child('name').isString()"
+          ".write": false
         }
       }
     }

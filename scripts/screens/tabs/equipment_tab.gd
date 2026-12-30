@@ -118,14 +118,14 @@ func _open(id: String) -> void:
 		var lv: int = Save.user.equipment[id]
 		if lv >= GameData.MAX_EQUIPMENT_LEVEL:
 			return false
-		if not Save.spend_gold(GameData.equipment_cost(eq, lv)):
+		if Save.gold() < GameData.equipment_cost(eq, lv):
 			UI.toast("골드가 부족합니다", UI.DANGER)
 			return false
-		Save.user.equipment[id] = lv + 1
+		if not Save.buy_level("equipment", id, GameData.equipment_cost(eq, lv)):
+			return false
 		if lv == 0:
 			Story.teach("equipment", false)
 		UI.celebrate(product)
-		Save.save()
 		refresh.call()
 		_refresh()
 		return true

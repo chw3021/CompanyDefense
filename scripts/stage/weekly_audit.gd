@@ -14,7 +14,7 @@ const CLEAR_REWARD := 1500
 
 static func index(unix: int = -1) -> int:
 	if unix < 0:
-		unix = int(Time.get_unix_time_from_system())
+		unix = Save.service_time()
 	return floori(float(unix - START) / WEEK)
 
 

@@ -8,6 +8,7 @@ const { initializeApp, deleteApp } = require("firebase-admin/app");
 const { getDatabase } = require("firebase-admin/database");
 const { accountHandler, purgeLocks, weeklyKeys } = require("../account");
 
+const { rankHandler } = require("../rank");
 const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
 assert.match(host || "", /^127\.0\.0\.1:\d+$/);
 const projectId = "demo-company-defense";
@@ -41,16 +42,30 @@ async function run() {
   const weekly = "leaderboards/weekly/w" + week + "/alice";
   const rank = { week, name: "Alice", score: 300, updated: now };
   const endless = { rounds: 3, name: "Alice", score: 300, updated: now };
-  await owner.ref("saves/alice").set("mine");
-  await other.ref("saves/bob").set("theirs");
+  const profile = { name: "Alice", gold: 1000, time: 5, games_played: 1, games_won: 0, high_score: 300,
+    round_best: 3, best_scores: { 4: 300 }, audit: { week, score: 300, waves: 0, won: false } };
+  const save = { name: "Alice", updated: Math.floor(now / 1000), data: JSON.stringify(profile) };
+  await assert.rejects(owner.ref("saves/alice").set("invalid"), /permission.denied/i);
+  await owner.ref("saves/alice").set(save);
+  await other.ref("saves/bob").set(save);
   await owner.ref("names/name1").set("alice");
   await anon.ref("names/name2").set("previous");
   await anon.ref("names/name2").set("alice");
   await other.ref("names/name3").set("bob");
-  await owner.ref(weekly).set(rank);
+  const handler = rankHandler({ db, auth: { verifyIdToken: async () =>
+    ({ uid: "alice", firebase: { sign_in_provider: "google.com" } }) }, channel: "test", now: () => now });
+  async function publish(mode, status) {
+    const request = { method: "POST", is: () => true, get: () => "Bearer local", body: { mode } };
+    const response = { set() {}, status(code) { assert.equal(code, status); return this; }, json(row) { return row; } };
+    return handler(request, response);
+  }
+  await assert.rejects(owner.ref(weekly).set(rank), /permission.denied/i);
+  assert.equal((await publish("weekly", 200)).score, 300);
+  assert.equal((await publish("weekly", 200)).score, 300);
+  assert.equal((await publish("endless", 200)).rounds, 3);
   await db.ref("leaderboards/weekly/w1/alice").set(rank);
   await db.ref("leaderboards/weekly/w1/bob").set(rank);
-  await owner.ref("leaderboards/endless/alice").set(endless);
+  await assert.rejects(owner.ref("leaderboards/endless/alice").set(endless), /permission.denied/i);
   await assert.rejects(other.ref("saves/alice").get(), /permission.denied/i);
   await assert.rejects(other.ref("names/name1").set("bob"), /permission.denied/i);
   await assert.rejects(owner.ref("_deletionLocks/alice").set(1), /permission.denied/i);
@@ -76,11 +91,12 @@ async function run() {
   });
   assert.deepEqual(result, [200, { deleted: true }]);
   const value = (await db.ref().get()).val();
-  assert.deepEqual(value.saves, { bob: "theirs" });
+  assert.deepEqual(value.saves, { bob: save });
   assert.deepEqual(value.names, { name3: "bob" });
   assert.deepEqual(value.leaderboards, { weekly: { w1: { bob: rank } } });
   assert.ok(value._deletionLocks.alice > now);
-  await assert.rejects(owner.ref("saves/alice").set("old"), /permission.denied/i);
+  await publish("weekly", 403);
+  await assert.rejects(owner.ref("saves/alice").set(save), /permission.denied/i);
   await assert.rejects(owner.ref("names/name1").set("alice"), /permission.denied/i);
   await assert.rejects(owner.ref(weekly).set(rank), /permission.denied/i);
   await assert.rejects(owner.ref("leaderboards/endless/alice").set(endless), /permission.denied/i);

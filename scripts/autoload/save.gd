@@ -37,30 +37,94 @@ func has_user() -> bool:
 	return not user.is_empty()
 
 
-func _now() -> int:
+var _server_epoch := 0
+var _server_tick := 0
+
+
+## Firebase의 HTTPS 응답 시각을 기준으로 앱 실행 중 기기 시각 변경에 영향받지 않는다.
+func sync_clock(header: String) -> void:
+	var parts := header.split(" ", false)
+	if parts.size() != 6 or parts[5] != "GMT":
+		return
+	var month := ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].find(parts[2]) + 1
+	if month == 0 or not parts[3].is_valid_int() or not parts[1].is_valid_int():
+		return
+	var stamp := Time.get_unix_time_from_datetime_string("%s-%02d-%02dT%s" % [parts[3], month, int(parts[1]), parts[4]])
+	if stamp > 0:
+		_server_epoch = stamp
+		_server_tick = Time.get_ticks_msec()
+
+
+func service_time() -> int:
+	if _server_epoch > 0:
+		return _server_epoch + int((Time.get_ticks_msec() - _server_tick) / 1000.0)
 	return int(Time.get_unix_time_from_system())
 
 
+func _now() -> int:
+	return service_time()
+
+
+var recovery_notice := ""
+var pending_save := false
+var _last_good := ""
+var _retry_delay := 0.0
+var _session_commit := false
+
+
 func _load() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	for suffix in ["", ".bak", ".bak2"]:
+		var path: String = SAVE_PATH + suffix
+		if not FileAccess.file_exists(path):
+			continue
+		var text := FileAccess.get_file_as_string(path)
+		var parsed := parse_user_json(text)
+		if parsed.is_empty():
+			if suffix.is_empty() and not FileAccess.file_exists(SAVE_PATH + ".damaged"):
+				DirAccess.copy_absolute(SAVE_PATH, SAVE_PATH + ".damaged")
+			recovery_notice = "기기 기록이 손상되었습니다. 새로 시작하기 전에 계정 관리에서 복구를 확인하세요."
+			continue
+		user = parsed
+		_last_good = text
+		_normalize()
+		apply_rich_start()
+		if not suffix.is_empty():
+			recovery_notice = "저장 파일이 손상되어 이전 정상 기록으로 복원했습니다."
+			EndlessRun.clear()
+			save()
+		refresh_time()
 		return
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
-	if typeof(parsed) != TYPE_DICTIONARY or not Channel.matches(parsed):
-		push_warning("저장 데이터를 읽지 못했습니다. 새로 시작합니다.")
+
+
+func _process(delta: float) -> void:
+	if not pending_save:
 		return
-	user = parsed
-	_normalize()
-	apply_rich_start()
-	refresh_time()
+	_retry_delay -= delta
+	if _retry_delay <= 0:
+		save()
+
+
+func _notification(what: int) -> void:
+	if pending_save and what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST]:
+		save()
+
+
+func _clear_history() -> void:
+	for suffix in [".bak", ".bak2", ".bak.tmp", ".bak2.tmp", ".damaged"]:
+		DirAccess.remove_absolute(SAVE_PATH + suffix)
 
 
 ## 복구 도중 쓰기가 실패해도 이전 저장본은 그대로 둔다.
 static func write_json(path: String, data: Dictionary) -> bool:
+	return _write_text(path, JSON.stringify(data))
+
+
+static func _write_text(path: String, text: String) -> bool:
 	var temp := path + ".tmp"
 	var f := FileAccess.open(temp, FileAccess.WRITE)
 	if not f:
 		return false
-	f.store_string(JSON.stringify(data))
+	f.store_string(text)
 	f.flush()
 	var ok := f.get_error() == OK
 	f.close()
@@ -70,11 +134,62 @@ static func write_json(path: String, data: Dictionary) -> bool:
 	return false
 
 
-func save() -> bool:
-	if user.is_empty() or not write_json(SAVE_PATH, user):
+## 기록 교체 시 이전 계정의 백업을 새 프로필로 복원하지 않는다.
+func save(replacing := false, retry := true) -> bool:
+	if user.is_empty():
 		return false
+	if _session_commit:
+		return true
+	var text := JSON.stringify(user)
+	if not _write_text(SAVE_PATH, text):
+		if not pending_save:
+			UI.toast("저장 실패 · 공간을 확인하세요. 자동으로 재시도합니다." if retry else "저장하지 못했습니다. 공간을 확인한 후 다시 시도하세요.", UI.WARN, 4.0)
+		pending_save = pending_save or retry
+		_retry_delay = 5.0
+		return false
+	if replacing:
+		_clear_history()
+		recovery_notice = ""
+	elif not _last_good.is_empty() and _last_good != text:
+		var backup := SAVE_PATH + ".bak"
+		if FileAccess.file_exists(backup):
+			var old := FileAccess.get_file_as_string(backup)
+			if old != _last_good and not parse_user_json(old).is_empty():
+				_write_text(backup + "2", old)
+		_write_text(backup, _last_good)
+	_last_good = text
+	if pending_save:
+		UI.toast("기기에 저장했습니다.", UI.SUCCESS)
+	pending_save = false
 	changed.emit()
 	return true
+
+
+## UI가 참조하는 메일과 미션 객체도 원상 복구한다.
+func commit_change(previous: Dictionary) -> bool:
+	if save(false, false):
+		return true
+	for key in ["mails", "daily"]:
+		if not previous.has(key) or not user.has(key):
+			continue
+		var old_rows: Array = previous[key] if key == "mails" else previous[key].get("missions", [])
+		var rows: Array = user[key] if key == "mails" else user[key].get("missions", [])
+		for i in mini(old_rows.size(), rows.size()):
+			if rows[i].get("id") == old_rows[i].get("id"):
+				rows[i].clear()
+				rows[i].merge(old_rows[i])
+				old_rows[i] = rows[i]
+	user = previous
+	return false
+
+
+func begin_result() -> void:
+	_session_commit = true
+
+
+func finish_result() -> bool:
+	_session_commit = false
+	return save()
 
 
 func create_user(user_name: String, new_hire := false) -> bool:
@@ -104,7 +219,7 @@ func create_user(user_name: String, new_hire := false) -> bool:
 	if new_hire:
 		user.onboarding.welcome_id = user.mails.front().id
 	apply_rich_start()
-	if save():
+	if save(true, false):
 		return true
 	user = previous
 	return false
@@ -147,13 +262,17 @@ func replace_user(data: Dictionary) -> bool:
 		user["last_reward_ad_at"] = local_cool_at
 	apply_rich_start()
 	refresh_time(false)
-	if save():
+	if save(true, false):
 		return true
 	user = previous
 	return false
 
 
 func reset() -> void:
+	_clear_history()
+	_last_good = ""
+	pending_save = false
+	recovery_notice = ""
 	EndlessRun.clear()
 	user = {}
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
@@ -272,12 +391,24 @@ func add_gold(amount: int) -> void:
 	save()
 
 
-func spend_gold(amount: int) -> bool:
-	if user.is_empty() or user.gold < amount:
+func buy_level(group: String, id: String, amount: int) -> bool:
+	if group not in ["towers", "equipment"] or amount < 0 or gold() < amount or not user[group].has(id):
 		return false
+	var cap := GameData.MAX_TOWER_LEVEL if group == "towers" else GameData.MAX_EQUIPMENT_LEVEL
+	if user[group][id] >= cap:
+		return false
+	var previous := user.duplicate(true)
 	user.gold -= amount
-	save()
-	return true
+	user[group][id] += 1
+	return commit_change(previous)
+
+
+func spend_gold(amount: int) -> bool:
+	if amount < 0 or user.is_empty() or user.gold < amount:
+		return false
+	var previous := user.duplicate(true)
+	user.gold -= amount
+	return commit_change(previous)
 
 
 func corp_card() -> int:
@@ -291,12 +422,12 @@ func add_corp_card(amount: int) -> void:
 	save()
 
 
-func spend_corp_card(amount: int) -> bool:
-	if user.is_empty() or corp_card() < amount:
+func spend_corp_card(amount: int, persist := true) -> bool:
+	if amount < 0 or user.is_empty() or corp_card() < amount:
 		return false
+	var previous := user.duplicate(true) if persist else {}
 	user.corp_card -= amount
-	save()
-	return true
+	return not persist or commit_change(previous)
 
 
 func add_time(amount: int) -> void:
@@ -314,12 +445,12 @@ func spend_time() -> bool:
 	refresh_time()
 	if user.time < 1:
 		return false
+	var previous := user.duplicate(true)
 	if user.time >= MAX_TIME:
 		# 가득 찬 상태에서 쓰면 그때부터 충전 시간을 잰다
 		user.last_refill = _now()
 	user.time -= 1
-	save()
-	return true
+	return commit_change(previous)
 
 
 ## 30분마다 시간 1 충전 (최대 MAX_TIME)
@@ -483,15 +614,15 @@ func unlock_pass_premium() -> bool:
 	var p := pass_data()
 	if p.premium:
 		return false
-	if not spend_corp_card(PassDefs.PREMIUM_CORP_COST):
+	var previous := user.duplicate(true)
+	if not spend_corp_card(PassDefs.PREMIUM_CORP_COST, false):
 		return false
 	p.premium = true
 	user["pass"] = p
 	# 구매 즉시 보너스 (스토어 연동 전: 법인카드 결제 대용)
 	user.gold += 1000
 	user.time += 2
-	save()
-	return true
+	return commit_change(previous)
 
 
 func _claim_has(list: Array, level: int) -> bool:
@@ -513,9 +644,20 @@ func can_claim_pass(level: int, premium: bool) -> bool:
 	return not _claim_has(p[key], level)
 
 
-func claim_pass_reward(level: int, premium: bool) -> bool:
+func claim_all_pass() -> int:
+	var previous := user.duplicate(true)
+	var count := 0
+	for level in range(1, PassDefs.level_from_xp(pass_data().xp) + 1):
+		for premium in [false, true]:
+			if claim_pass_reward(level, premium, false):
+				count += 1
+	return count if count > 0 and commit_change(previous) else 0
+
+
+func claim_pass_reward(level: int, premium: bool, persist := true) -> bool:
 	if not can_claim_pass(level, premium):
 		return false
+	var previous := user.duplicate(true) if persist else {}
 	var p := pass_data()
 	var key := "claimed_prem" if premium else "claimed_free"
 	var claimed: Array = p[key]
@@ -529,8 +671,7 @@ func claim_pass_reward(level: int, premium: bool) -> bool:
 		user.time += int(r.time)
 	if int(r.get("corp", 0)) > 0:
 		user.corp_card = corp_card() + int(r.corp)
-	save()
-	return true
+	return not persist or commit_change(previous)
 
 
 ## 상점 구매. 성공 메시지 또는 실패 사유
@@ -547,28 +688,29 @@ func buy_shop_item(item_id: String) -> String:
 	if item.get("unlock_pass", false):
 		if pass_data().premium:
 			return "이미 프리미엄 패스를 보유 중입니다."
-		if not unlock_pass_premium():
+		if corp_card() < PassDefs.PREMIUM_CORP_COST:
 			return "법인카드가 부족합니다."
+		if not unlock_pass_premium():
+			return "저장 실패로 구매가 취소되었습니다."
 		return "프리미엄 출근 패스를 해금했습니다!"
+	var previous := user.duplicate(true)
 	if item.get("no_ads", false):
 		if ads_removed():
 			return "이미 모든 광고 제거를 구매했습니다."
-		if not spend_corp_card(int(item.cost_corp)):
+		if not spend_corp_card(int(item.cost_corp), false):
 			return "법인카드가 부족합니다."
 		user["ads_removed"] = true
-		save()
-		return "모든 광고 제거가 적용되었습니다."
+		return "모든 광고 제거가 적용되었습니다." if commit_change(previous) else "저장 실패로 구매가 취소되었습니다."
 	if item.get("ad", false):
 		return "AD"  # UI 가 광고 플로우 처리
 	var cost := int(item.get("cost_corp", 0))
-	if cost > 0 and not spend_corp_card(cost):
+	if cost > 0 and not spend_corp_card(cost, false):
 		return "법인카드가 부족합니다."
 	if int(item.get("gold", 0)) > 0:
 		user.gold += int(item.gold)
 	if int(item.get("time", 0)) > 0:
 		user.time += int(item.time)
-	save()
-	return "구매가 완료되었습니다."
+	return "구매가 완료되었습니다." if commit_change(previous) else "저장 실패로 구매가 취소되었습니다."
 
 
 # ------------------------------------------------------------------ 메일
@@ -598,27 +740,39 @@ func unclaimed_mail_count() -> int:
 
 
 ## 메일 보상 받기. 시간은 최대치를 넘어서 받을 수 있다
+func claim_all_mail() -> bool:
+	var previous := user.duplicate(true)
+	var received := false
+	for mail in user.mails:
+		if mail_has_reward(mail) and not mail.claimed:
+			mail.claimed = true
+			user.gold += int(mail.gold)
+			user.time += int(mail.time)
+			received = true
+	return received and commit_change(previous)
+
+
 func claim_mail(mail: Dictionary) -> bool:
-	if mail.claimed:
+	if mail.claimed or not user.mails.any(func(row): return is_same(row, mail)):
 		return false
+	var previous := user.duplicate(true)
 	mail.claimed = true
 	user.gold += int(mail.gold)
 	user.time += int(mail.time)
-	save()
-	return true
+	return commit_change(previous)
 
 
 ## 광고로 메일 보상의 절반을 한 번 더 (이미 받은 메일만)
 func claim_mail_ad_bonus(mail: Dictionary) -> bool:
-	if not mail.claimed or mail.get("ad_bonus", false):
+	if not mail.claimed or mail.get("ad_bonus", false) or not user.mails.any(func(row): return is_same(row, mail)):
 		return false
 	if not mail_has_reward(mail):
 		return false
+	var previous := user.duplicate(true)
 	mail["ad_bonus"] = true
 	user.gold += int(mail.gold) / 2
 	user.time += int(mail.time) / 2
-	save()
-	return true
+	return commit_change(previous)
 
 
 func delete_claimed_mails() -> void:
@@ -652,7 +806,7 @@ func record_stage_result(stage_id: int, won: bool, score: int, gold_reward: int,
 			first_clear = true
 			send_mail("스테이지 %d 첫 클리어 보상" % n,
 					"%s 첫 클리어를 축하합니다!\n보너스를 받아가세요." % StageDefs.STAGES[stage_id].name,
-					300 * n, 2)
+					300 * n, 2, false)
 	add_pass_xp(PassDefs.XP_PLAY + (PassDefs.XP_WIN if won else 0), false)
 	save()
 	return first_clear
@@ -693,6 +847,7 @@ func record_session(session: Dictionary) -> void:
 func claim_all_mission_rewards(daily: bool) -> int:
 	if not has_user():
 		return 0
+	var previous := user.duplicate(true)
 	var count := 0
 	if daily:
 		for m in Missions.daily(user).missions:
@@ -704,19 +859,18 @@ func claim_all_mission_rewards(daily: bool) -> int:
 		for a in Missions.ACHIEVEMENTS:
 			while claim_achievement(a, false):
 				count += 1
-	if count > 0:
-		save()
+	if count > 0 and not commit_change(previous):
+		return 0
 	return count
 
 
 func claim_daily(m: Dictionary, persist := true) -> bool:
 	if m.claimed or not Missions.daily_done(m) or not _is_today_mission(m):
 		return false
+	var previous := user.duplicate(true) if persist else {}
 	m.claimed = true
 	user.gold += int(Missions.daily_def(m.id).gold)
-	if persist:
-		save()
-	return true
+	return not persist or commit_change(previous)
 
 
 func _is_today_mission(m: Dictionary) -> bool:
@@ -727,46 +881,44 @@ func _is_today_mission(m: Dictionary) -> bool:
 func claim_daily_ad_bonus(m: Dictionary) -> bool:
 	if not m.claimed or m.get("ad_bonus", false) or not _is_today_mission(m):
 		return false
+	var previous := user.duplicate(true)
 	m["ad_bonus"] = true
 	user.gold += int(Missions.daily_def(m.id).gold) / 2
-	save()
-	return true
+	return commit_change(previous)
 
 
 func claim_daily_bonus(persist := true) -> bool:
 	var d := Missions.daily(user)
 	if d.bonus_claimed or not Missions.daily_all_done(user):
 		return false
+	var previous := user.duplicate(true) if persist else {}
 	d.bonus_claimed = true
 	user.gold += Missions.DAILY_BONUS_GOLD
 	user.time += Missions.DAILY_BONUS_TIME
-	if persist:
-		save()
-	return true
+	return not persist or commit_change(previous)
 
 
 func claim_daily_bonus_ad() -> bool:
 	var d := Missions.daily(user)
 	if not d.bonus_claimed or d.get("bonus_ad", false):
 		return false
+	var previous := user.duplicate(true)
 	d["bonus_ad"] = true
 	user.gold += Missions.DAILY_BONUS_GOLD / 2
 	user.time += maxi(1, Missions.DAILY_BONUS_TIME / 2) if Missions.DAILY_BONUS_TIME > 0 else 0
-	save()
-	return true
+	return commit_change(previous)
 
 
 func claim_achievement(a: Dictionary, persist := true) -> bool:
 	if not Missions.achievement_ready(user, a):
 		return false
+	var previous := user.duplicate(true) if persist else {}
 	var tier := Missions.next_tier(user, a)
 	var claimed: Dictionary = user.get("achievements", {})
 	claimed[a.id] = Missions.claimed_tiers(user, a) + 1
 	user["achievements"] = claimed
 	user.gold += int(tier[1])
-	if persist:
-		save()
-	return true
+	return not persist or commit_change(previous)
 
 
 ## 업적 광고 추가 보상. key = "업적id:단계"
@@ -775,11 +927,11 @@ func claim_achievement_ad_bonus(a: Dictionary, tier_index: int, gold_amount: int
 	var boosted: Dictionary = user.get("achievement_ad", {})
 	if boosted.get(key, false):
 		return false
+	var previous := user.duplicate(true)
 	boosted[key] = true
 	user["achievement_ad"] = boosted
 	user.gold += gold_amount / 2
-	save()
-	return true
+	return commit_change(previous)
 
 func achievement_ad_done(a: Dictionary, tier_index: int) -> bool:
 	return bool(user.get("achievement_ad", {}).get("%s:%d" % [a.id, tier_index], false))

@@ -56,11 +56,14 @@ static func collect_welcome() -> void:
 	if phase() != "reward":
 		return
 	var state: Dictionary = Save.user.onboarding
+	var previous := Save.user.duplicate(true)
 	state.phase = "complete"
 	# 기존 입사 축하 메일을 사용해 교육 수료와 건너뛰기에 같은 보상을 한 번만 준다.
 	for mail in Save.user.mails:
 		if mail.get("id") == state.get("welcome_id") and not mail.claimed:
-			Save.claim_mail(mail)
+			mail.claimed = true
+			Save.user.gold += int(mail.gold)
+			Save.user.time += int(mail.time)
 			break
-	Save.save()
-	UI.go(MAIN)
+	if Save.commit_change(previous):
+		UI.go(MAIN)

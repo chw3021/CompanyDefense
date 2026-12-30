@@ -20,6 +20,9 @@ func _ready() -> void:
 	_make_actions()
 	Account.login_done.connect(_login_returned)
 	_login_returned.call_deferred("")
+	if not Save.recovery_notice.is_empty():
+		UI.toast.call_deferred(Save.recovery_notice, UI.WARN, 6.0)
+		Save.recovery_notice = ""
 
 
 func _login_returned(_unused: String) -> void:
@@ -32,8 +35,7 @@ func _login_returned(_unused: String) -> void:
 
 
 func _layout() -> void:
-	_frame.scale = Vector2.ONE * minf(size.y / 1280.0, size.x / 620.0)
-	_frame.position = (size - _frame.size * _frame.scale) * 0.5
+	UI.fit_frame(_frame, size, 620.0)
 
 
 func _make_heading() -> void:

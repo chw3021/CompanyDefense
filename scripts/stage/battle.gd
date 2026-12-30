@@ -1387,13 +1387,12 @@ func _end(p_won: bool) -> void:
 		score += life * 50
 	var gold := 0 if audit_week else _gold_reward(p_won)
 	var previous_score := int(Save.user.get("best_scores", {}).get(str(stage_id), -1))
+	Save.begin_result()
 	var audit_reward := 0
 	if audit_week:
 		previous_score = Weekly.best(audit_week)
 		score = Weekly.score(wave_index, p_won, life, _time, kills)
 		audit_reward = Weekly.record(audit_week, score, wave_index, p_won)
-		if score > previous_score:
-			Account.submit_weekly_rank(audit_week)
 	var previous_round := int(Save.user.get("round_best", 0))
 	if previous_round == 0 and previous_score < 0:
 		previous_round = -1
@@ -1409,8 +1408,6 @@ func _end(p_won: bool) -> void:
 	session.wins = 1 if p_won else 0
 	if endless:
 		session.round = wave_index
-		# 최고 기록이 바뀌었거나 점수가 갱신됐을 수 있으니 랭킹을 올린다
-		Account.queue_submit_endless_rank()
 	var summary := {"kills": kills, "gold": gold, "score": score, "first_clear": first_clear, "stars": stars,
 			"previous_score": previous_score, "previous_round": previous_round, "audit_reward": audit_reward,
 			"staff": staff_stats, "bosses": boss_history, "partial_stats": partial_stats,
@@ -1418,6 +1415,8 @@ func _end(p_won: bool) -> void:
 			"merges": int(session.merges), "hires": int(session.hires),
 			"damage": int(session.damage), "mythics": int(session.mythics)}
 	flush_session()
+	if Save.finish_result() and (endless or (audit_week and score > previous_score)) and Dev._scenario == null:
+		Account.upload()
 	hud_changed.emit()
 	game_over.emit(p_won, summary)
 

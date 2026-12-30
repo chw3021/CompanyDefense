@@ -33,8 +33,7 @@ func _ready() -> void:
 
 
 func _layout() -> void:
-	_frame.scale = Vector2.ONE * minf(size.y / 1280.0, size.x / 720.0)
-	_frame.position = (size - _frame.size * _frame.scale) * 0.5
+	UI.fit_frame(_frame, size)
 
 
 func _put(item: Control, y: int, height: int, width := 620, x := -1) -> void:
@@ -157,3 +156,22 @@ func _show_badge() -> void:
 		_text("교육은 설정에서 다시 받을 수 있습니다.\n건너뛰어도 입사 축하금은 동일합니다.", 840, 105, 27, UI.MUTED)
 		_put(UI.button("신입사원 교육 시작", UI.GOLD, Flow.start_training, 34), 988, 100)
 		_put(UI.button("교육 건너뛰기", UI.CARD, Flow.start_training.bind(true), 27), 1114, 80)
+
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_GO_BACK_REQUEST or not is_node_ready() or _busy:
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit:
+		focus.release_focus()
+		return
+	if get_tree().get_first_node_in_group("ui_modal") != null:
+		return
+	if replay:
+		UI.go(Flow.MAIN)
+	elif Save.has_user():
+		UI.go("res://scenes/title.tscn")
+	elif _page > 0:
+		_show_page(_page - 1)
+	else:
+		UI.go("res://scenes/title.tscn")

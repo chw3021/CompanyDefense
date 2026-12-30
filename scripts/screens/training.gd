@@ -104,9 +104,7 @@ func _build() -> void:
 
 
 func _layout() -> void:
-	var ratio := minf(size.x / _frame.size.x, size.y / _frame.size.y)
-	_frame.scale = Vector2.ONE * ratio
-	_frame.position = (size - _frame.size * ratio) * 0.5
+	UI.fit_frame(_frame, size)
 
 
 func _place(item: Control, x: float, y: float, w: float, h: float) -> void:
