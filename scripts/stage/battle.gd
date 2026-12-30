@@ -456,7 +456,11 @@ func _queue_wave(index: int) -> void:
 	var wave: Array = wave_def(index)
 	var count := 0
 	for group in wave[1]:
-		var hp: float = float(group[1]) * StageDefs.ENEMIES[group[0]].hp_mult * float(def.get("hp_scale", 1.0))
+		var kind: Dictionary = StageDefs.ENEMIES[group[0]]
+		var hp: float = float(group[1]) * kind.hp_mult * float(def.get("hp_scale", 1.0))
+		if kind.boss:
+			# 입사 첫 주 6웨이브와 무한 야근 10라운드를 기준으로 중간 보스도 같은 비율로 키운다.
+			hp *= (index + 1) / (10.0 if endless else 6.0) * float(def.get("boss_hp_scale", 1.0))
 		for i in int(group[2]):
 			var unit := [group[0], hp, index if endless else 0]
 			if routes.size() > 1:

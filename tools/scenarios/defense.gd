@@ -6,6 +6,7 @@ func run(dev) -> void:
 	Save.create_user("테스터")
 	Save.user.max_cleared = 3
 	_check_curve()
+	_check_boss_waves()
 	var b := Battle.new()
 	b.setup(4, 72.0)
 	_check_skills(b)
@@ -42,6 +43,7 @@ func _check_curve() -> void:
 
 func _check_skills(b: Battle) -> void:
 	var e := Enemy.new("boss_armor", 10000, b)
+	e.set_base_defense(Vector2(90, 8))  # 보스 밸런스와 독립된 중첩·만료 검사용 입력
 	b.enemies.append(e)
 	e.pos = b.cell_center(b.desk_cells[0])
 	for id in ["tower_hr2", "tower_hr7", "tower_hr6_3"]:
@@ -67,6 +69,66 @@ func _check_skills(b: Battle) -> void:
 	b._run_tasks(1)
 	b.enemies.clear()
 	b.towers.clear()
+
+
+## 물리, 반반, 마법 순으로 처치에 필요한 피해량을 잰다. 의장의 방어 전환도 거친다.
+func _required_damage(b: Battle, id: String, hp: float, index: int) -> Vector3:
+	var result := Vector3.ZERO
+	var hit := hp * 0.01
+	for i in 3:
+		var e := Enemy.new(id, hp, b, index)
+		for n in range(1, 1001):
+			e.damage(hit * (1.0 - i * 0.5), hit * i * 0.5)
+			if e.dead:
+				result[i] = n * hit
+				break
+		assert(e.dead, id)
+	return result
+
+
+func _check_boss_waves() -> void:
+	for stage_id in StageDefs.CAMPAIGN + [StageDefs.ENDLESS_ID]:
+		var b := Battle.new()
+		b.setup(stage_id, 72.0)
+		var previous := Vector3.ZERO
+		for index in range(200 if b.endless else b.wave_count()):
+			b._queue_wave(index)
+			var strongest := Vector3.ZERO
+			var count := 0
+			for unit in b._pending:
+				if not StageDefs.ENEMIES[unit[0]].boss:
+					continue
+				count += 1
+				if b.endless:
+					var expected := StageDefs.endless_hp(index) * StageDefs.BOSS_HP_MULT * (index + 1) / 10.0
+					assert(is_equal_approx(unit[1], expected))
+				elif unit[0] == "boss_chairman":
+					assert(is_equal_approx(unit[1], 102300.0))
+				# 인수합병의 같은 웨이브에 나오는 두 보스 모두 앞 웨이브와 비교한다.
+				var needed := _required_damage(b, unit[0], unit[1], unit[2])
+				assert(needed.x > previous.x and needed.y > previous.y and needed.z > previous.z,
+						"stage=%d wave=%d boss=%s" % [stage_id, index + 1, unit[0]])
+				strongest = strongest.max(needed)
+			if b.endless:
+				assert(count == (1 if (index + 1) % 5 == 0 else 0))
+				if count:
+					_check_boss_spread(b, index)
+			if count:
+				previous = strongest
+			b._pending.clear()
+		b.free()
+
+
+## 같은 라운드에서 약점을 공략할 여지는 남기되 특정 보스만 지나치게 오래 버티지 않도록 한다.
+func _check_boss_spread(b: Battle, index: int) -> void:
+	var low := Vector3.INF
+	var high := Vector3.ZERO
+	for id in StageDefs.ENDLESS_BOSSES:
+		var needed := _required_damage(b, id, StageDefs.ENEMIES[id].hp_mult, index)
+		low = low.min(needed)
+		high = high.max(needed)
+	var ratio := high / low
+	assert(ratio.x <= 1.30 and ratio.y <= 1.03 and ratio.z <= 1.30)
 
 
 func _check_growth(b: Battle) -> void:

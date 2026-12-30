@@ -11,34 +11,36 @@ const ENDLESS_ID := 4
 const COUNT := 9
 const BASE_START_COINS := 300
 const BOSS_ROOM := 9.0  # 맵에서 보스방 칸 값
+const BOSS_HP_MULT := 12.0
+const BOSS_DEFENSE_PER_ROUND := 1.3
 
 ## 적 종류. hp_mult 는 웨이브 기본 체력에 곱해지고 speed 는 초당 칸 수
 const ENEMIES := {
-	"boss_chairman": {"name": "이사회 의장", "hp_mult": 30.0, "speed": 0.95, "pdef": 105, "mdef": 15, "scale": 1.9, "tint": Color("ffcf56"), "reward": 300, "boss": true,
+	"boss_chairman": {"name": "이사회 의장", "hp_mult": BOSS_HP_MULT, "speed": 0.95, "pdef": 105, "mdef": 15, "scale": 1.9, "tint": Color("ffcf56"), "reward": 300, "boss": true,
 			"interval": 4.0, "jam": 2.5, "jam_amount": 0.45, "radius": 99.0, "cc_immune": true,
 			"desc": "체력이 2/3가 되면 마법 방어로 전환하고, 1/3이 되면 전 직원의 공격 속도를 주기적으로 낮춥니다."},
 	"printer": {"name": "프린터", "hp_mult": 1.0, "speed": 2.0, "pdef": 5, "mdef": 5, "scale": 1.0, "tint": Color(1, 1, 1), "reward": 8, "boss": false},
 	"fax": {"name": "팩스", "hp_mult": 0.6, "speed": 3.5, "pdef": 0, "mdef": 10, "scale": 0.8, "tint": Color(0.55, 0.85, 1), "reward": 6, "boss": false},
 	"copier": {"name": "복합기", "hp_mult": 2.5, "speed": 1.3, "pdef": 40, "mdef": 5, "scale": 1.25, "tint": Color(0.75, 0.6, 0.95), "reward": 15, "boss": false},
 	"server": {"name": "서버", "hp_mult": 1.6, "speed": 1.8, "pdef": 5, "mdef": 45, "scale": 1.1, "tint": Color(0.55, 1, 0.55), "reward": 12, "boss": false},
-	# 보스: 보스방 고정 + 살아 있는 동안 직원은 보스만 공격. jam_team 있으면 해당 팀만 공속 감소
-	"boss": {"name": "부장님 프린터", "hp_mult": 12.0, "speed": 1.0, "pdef": 20, "mdef": 20, "scale": 1.6, "tint": Color(1, 0.45, 0.45), "reward": 100, "boss": true,
+	# 같은 웨이브에서는 체력을 통일하고 물리와 마법을 절반씩 맞을 때의 피해 감소율을 비슷하게 맞춘다.
+	"boss": {"name": "부장님 프린터", "hp_mult": BOSS_HP_MULT, "speed": 1.0, "pdef": 26, "mdef": 26, "scale": 1.6, "tint": Color(1, 0.45, 0.45), "reward": 100, "boss": true,
 			"desc": "보스방에 자리를 잡고 버팁니다. 보스가 살아 있는 동안 직원은 보스만 공격할 수 있습니다."},
-	"boss_armor": {"name": "철벽 상무님", "hp_mult": 13.0, "speed": 0.9, "pdef": 90, "mdef": 8, "scale": 1.7, "tint": Color(0.75, 0.78, 0.9), "reward": 110, "boss": true,
-			"desc": "물리 피해를 크게 줄입니다. 마법 공격이 유리합니다."},
-	"boss_ward": {"name": "방화벽 이사님", "hp_mult": 13.0, "speed": 0.9, "pdef": 8, "mdef": 90, "scale": 1.7, "tint": Color(0.45, 0.85, 1.0), "reward": 110, "boss": true,
-			"desc": "마법 피해를 크게 줄입니다. 물리 공격이 유리합니다."},
-	"boss_hr": {"name": "인사팀장 프린터", "hp_mult": 11.0, "speed": 1.0, "pdef": 25, "mdef": 25, "scale": 1.55, "tint": Color(1.0, 0.7, 0.35), "reward": 105, "boss": true,
-			"interval": 3.5, "radius": 99.0, "jam": 2.8, "jam_team": "hr", "jam_amount": 0.55,
-			"desc": "인사(HR) 팀 전원의 공격 속도를 주기적으로 크게 떨어뜨립니다."},
-	"boss_dv": {"name": "개발팀장 서버", "hp_mult": 11.0, "speed": 1.0, "pdef": 15, "mdef": 40, "scale": 1.55, "tint": Color(0.45, 1.0, 0.55), "reward": 105, "boss": true,
-			"interval": 3.5, "radius": 99.0, "jam": 2.8, "jam_team": "dv", "jam_amount": 0.55,
-			"desc": "개발(DV) 팀 전원의 공격 속도를 주기적으로 크게 떨어뜨립니다."},
-	"boss_sl": {"name": "영업팀장 복합기", "hp_mult": 11.0, "speed": 1.0, "pdef": 40, "mdef": 15, "scale": 1.55, "tint": Color(1.0, 0.55, 0.75), "reward": 105, "boss": true,
-			"interval": 3.5, "radius": 99.0, "jam": 2.8, "jam_team": "sl", "jam_amount": 0.55,
-			"desc": "영업(SL) 팀 전원의 공격 속도를 주기적으로 크게 떨어뜨립니다."},
-	"boss_chaos": {"name": "야근 총괄 임원", "hp_mult": 14.0, "speed": 0.85, "pdef": 35, "mdef": 35, "scale": 1.75, "tint": Color(0.85, 0.4, 1.0), "reward": 130, "boss": true,
-			"interval": 4.5, "radius": 99.0, "jam": 2.2, "jam_amount": 0.35, "cc_immune": true,
+	"boss_armor": {"name": "철벽 상무님", "hp_mult": BOSS_HP_MULT, "speed": 0.9, "pdef": 44, "mdef": 12, "scale": 1.7, "tint": Color(0.75, 0.78, 0.9), "reward": 110, "boss": true,
+			"desc": "물리 방어력이 높아 마법 공격이 유리합니다."},
+	"boss_ward": {"name": "방화벽 이사님", "hp_mult": BOSS_HP_MULT, "speed": 0.9, "pdef": 12, "mdef": 44, "scale": 1.7, "tint": Color(0.45, 0.85, 1.0), "reward": 110, "boss": true,
+			"desc": "마법 방어력이 높아 물리 공격이 유리합니다."},
+	"boss_hr": {"name": "인사팀장 프린터", "hp_mult": BOSS_HP_MULT, "speed": 1.0, "pdef": 26, "mdef": 26, "scale": 1.55, "tint": Color(1.0, 0.7, 0.35), "reward": 105, "boss": true,
+			"interval": 3.5, "radius": 99.0, "jam": 2.1, "jam_team": "hr", "jam_amount": 0.3,
+			"desc": "인사(HR) 팀 전원의 공격 속도를 주기적으로 낮춥니다."},
+	"boss_dv": {"name": "개발팀장 서버", "hp_mult": BOSS_HP_MULT, "speed": 1.0, "pdef": 15, "mdef": 40, "scale": 1.55, "tint": Color(0.45, 1.0, 0.55), "reward": 105, "boss": true,
+			"interval": 3.5, "radius": 99.0, "jam": 2.1, "jam_team": "dv", "jam_amount": 0.3,
+			"desc": "개발(DV) 팀 전원의 공격 속도를 주기적으로 낮춥니다."},
+	"boss_sl": {"name": "영업팀장 복합기", "hp_mult": BOSS_HP_MULT, "speed": 1.0, "pdef": 40, "mdef": 15, "scale": 1.55, "tint": Color(1.0, 0.55, 0.75), "reward": 105, "boss": true,
+			"interval": 3.5, "radius": 99.0, "jam": 2.1, "jam_team": "sl", "jam_amount": 0.3,
+			"desc": "영업(SL) 팀 전원의 공격 속도를 주기적으로 낮춥니다."},
+	"boss_chaos": {"name": "야근 총괄 임원", "hp_mult": BOSS_HP_MULT, "speed": 0.85, "pdef": 26, "mdef": 26, "scale": 1.75, "tint": Color(0.85, 0.4, 1.0), "reward": 130, "boss": true,
+			"interval": 4.5, "radius": 99.0, "jam": 2.2, "jam_amount": 0.2, "cc_immune": true,
 			"desc": "기절과 감속에 면역이고, 전 직원의 공격 속도를 주기적으로 떨어뜨립니다."},
 	# 특수 능력이 있는 적. desc 는 처음 만났을 때 한 번 보여 준다
 	# split: 죽으면 [적, 부모 최대 체력 대비 비율, 마리 수]로 나뉜다
@@ -233,8 +235,10 @@ static func endless_hp(index: int) -> float:
 ## 일반 스테이지와 첫 라운드는 index=0. 기본 방어력 차이를 유지하며 양쪽을 함께 성장시킨다.
 static func defenses(enemy: Dictionary, index: int) -> Vector2:
 	var base := Vector2(enemy.pdef, enemy.mdef)
-	var per_round := Vector2.ONE + base * 0.0125 if enemy.boss else Vector2.ONE * 0.65 + base * 0.0075
-	return base + per_round * index
+	if enemy.boss:
+		# 보스의 약점은 유지하되 후반에 보스별 방어력 격차가 벌어지지 않게 한다.
+		return base + Vector2.ONE * (BOSS_DEFENSE_PER_ROUND * index)
+	return base + (Vector2.ONE * 0.65 + base * 0.0075) * index
 
 
 static func is_endless(stage_id: int) -> bool:
@@ -291,14 +295,12 @@ static func endless_wave(index: int) -> Array:
 	var interval := maxf(0.35, 1.0 - index * 0.02)
 	var special := w > 5
 	if w % 10 == 0:
-		# 보스는 한 마리 (보스방에 한 자리뿐이라), 대신 10라운드마다 체력이 배로 + 종류 로테이션
 		var bid := endless_boss_id(w)
-		return [maxf(interval, 0.8), [["printer", hp, count / 2], ["phone", hp, w / 10], [bid, hp * (w / 10), 1]]]
+		return [maxf(interval, 0.8), [["printer", hp, count / 2], ["phone", hp, w / 10], [bid, hp, 1]]]
 	if w % 5 == 0:
 		var guard := "water" if special else "server"
-		# 중간 보스는 로테이션의 다음 후보를 미리 맛보기로
 		var mid: String = ENDLESS_BOSSES[(w / 5) % ENDLESS_BOSSES.size()]
-		return [interval, [["copier", hp, count / 4], [guard, hp, maxi(1, count / 4)], [mid, hp * 0.5, 1]]]
+		return [interval, [["copier", hp, count / 4], [guard, hp, maxi(1, count / 4)], [mid, hp, 1]]]
 	# 신종(의자, 세단기, 화분, 커피머신, 빔프로젝터)은 8라운드부터, 금고는 12라운드부터 섞는다
 	var fresh := w > 7
 	match w % 4:

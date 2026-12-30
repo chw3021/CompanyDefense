@@ -87,6 +87,7 @@ const OFFICES := {
 	},
 	9: {
 		"name": "최종 이사회", "difficulty": "최종", "start_coins": 1350, "hp_scale": 1.55,
+		"boss_hp_scale": 1.25,  # 12웨이브 의장의 기존 체력을 기준으로 이 근무지 보스 전체를 조정한다.
 		"brief": "이사회 의장은 체력에 따라 물리 방어, 마법 방어, 전 직원 공격 속도 방해 순서로 전략을 바꿉니다.",
 		"routes": [[Vector2i(0,9), Vector2i(0,1), Vector2i(8,1), Vector2i(8,8), Vector2i(3,8), Vector2i(3,4), Vector2i(5,4), Vector2i(5,6)]],
 		"waves": [

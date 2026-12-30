@@ -92,6 +92,7 @@ func _aggregate(stage_id: int, profile: String, bot: String, runs: int) -> Dicti
 	var endless := StageDefs.is_endless(stage_id)
 	var waves: int = ENDLESS_SLOTS if endless else StageDefs.STAGES[stage_id].waves.size()
 	var reached := []
+	var bosses := []  # rounds와 같은 판 순서로 처치 시간과 생존 여부를 보존한다.
 	var leaks := []
 	leaks.resize(waves)
 	leaks.fill(0.0)
@@ -111,6 +112,7 @@ func _aggregate(stage_id: int, profile: String, bot: String, runs: int) -> Dicti
 		life_sum += r.life
 		wave_sum += r.wave
 		reached.append(r.wave)
+		bosses.append(r.bosses)
 		time_sum += r.time
 		for w in waves:
 			leaks[w] += r.leaks[w]
@@ -122,7 +124,8 @@ func _aggregate(stage_id: int, profile: String, bot: String, runs: int) -> Dicti
 		"avg_time": time_sum / runs,
 		"leaks_per_wave": leaks.map(func(v): return snappedf(v / runs, 0.1)),
 		"max_grade_hist": grade_hist,
-		"endless": endless, "wave_p10_50_90": _percentiles(reached), "rounds": reached, "first_week": week,
+		"endless": endless, "wave_p10_50_90": _percentiles(reached), "rounds": reached, "bosses": bosses,
+		"first_week": week,
 		"first_seed": Battle.Weekly.run_seed(week) if week else first_seed,
 	}
 
@@ -189,6 +192,7 @@ func _play(stage_id: int, profile: String, bot: String, week := 0) -> Dictionary
 	for t: Tower in battle.towers:
 		max_grade = maxi(max_grade, t.grade)
 	var result := {"won": battle.won, "life": battle.life, "wave": battle.wave_index,
+			"bosses": battle.boss_history,
 			"time": battle.game_time(), "leaks": leaks, "max_grade": max_grade}
 	battle.queue_free()
 	return result
