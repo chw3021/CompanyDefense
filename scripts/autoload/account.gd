@@ -47,6 +47,8 @@ var _pending: Variant = null
 
 
 func _ready() -> void:
+	if OS.has_feature("web"):
+		return
 	if ResourceLoader.exists(KEYS_PATH):
 		var keys: GDScript = load(KEYS_PATH)
 		web_client_id = keys.WEB_CLIENT_ID
@@ -333,6 +335,8 @@ func _anon_token() -> String:
 
 ## 닉네임을 등록할 계정 {uid, token}. 실패하면 {}
 func _name_session() -> Dictionary:
+	if OS.has_feature("web"):
+		return {}
 	if is_linked():
 		return {"uid": uid, "token": _id_token} if await _ensure_token() else {}
 	var token := await _anon_token()
@@ -342,6 +346,8 @@ func _name_session() -> Dictionary:
 ## nick 을 내 닉네임으로 등록하고 old 는 풀어 준다. 성공하면 "", 실패하면 보여 줄 문구.
 ## 기본 이름은 여러 명이 같이 쓰므로 등록하지 않는다
 func claim_name(nick: String, old: String) -> String:
+	if OS.has_feature("web"):
+		return ""
 	if name_key(nick) == name_key(old):
 		return ""
 	var s := await _name_session()

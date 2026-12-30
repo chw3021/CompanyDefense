@@ -1,4 +1,4 @@
-# main 에 푸시할 때마다 공개 안내문만 GitHub Pages 에 배포한다.
+# main 에 푸시할 때마다 공개 안내문과 암호화된 초대 테스트를 GitHub Pages 에 배포한다.
 name: Web 배포
 
 on:
@@ -15,16 +15,54 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  GODOT_VERSION: 4.7.2
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Godot 캐시 복원
+        id: godot-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-web
+
+      - name: Godot 및 웹 템플릿 설치
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          mkdir -p ~/godot ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q -j godot.zip -d ~/godot && mv ~/godot/Godot_v* ~/godot/godot
+          unzip -q -j templates.tpz 'templates/web_nothreads_*' -d ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          rm godot.zip templates.tpz
+
       - name: 공개 페이지에 안내문만 게시
         run: |
           mkdir public
           cp web/closed.html public/index.html
           cp web/closed.html public/404.html
+      - name: 초대 테스트용 게임 빌드
+        run: |
+          mkdir -p build/web/bgm
+          ~/godot/godot --headless --path . --import
+          ~/godot/godot --headless --path . --script res://tools/check_glyphs.gd
+          ~/godot/godot --headless --path . --export-release "Web" build/web/index.html
+          cp web/bgm/*.mp3 build/web/bgm/
+      - name: 게임 데이터와 배경음 암호화
+        env:
+          TEST_INVITE_KEY: ${{ secrets.TEST_INVITE_KEY }}
+        run: |
+          if [ -n "$TEST_INVITE_KEY" ]; then
+            node tools/package_invite.mjs build/web public/test "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          fi
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: public
