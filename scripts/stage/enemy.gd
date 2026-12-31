@@ -46,6 +46,22 @@ var _path_index := 0
 var _bob := randf() * TAU
 
 
+const SIZE_FACTOR := 0.62
+const BOSS_RING_FACTOR := 0.62
+
+
+static func reaches_ring(distance_sq: float, radius: float, ring: float) -> bool:
+	var reach := radius + ring
+	return distance_sq <= reach * reach or is_equal_approx(distance_sq, reach * reach)
+
+
+func within_range(origin: Vector2, radius: float) -> bool:
+	var distance_sq := pos.distance_squared_to(origin)
+	if anchored:
+		return reaches_ring(distance_sq, radius, size * BOSS_RING_FACTOR)
+	return distance_sq <= radius * radius
+
+
 func _init(p_type_id: String, health: float, p_battle, index := 0) -> void:
 	type_id = p_type_id
 	type = StageDefs.ENEMIES[type_id]
@@ -62,7 +78,7 @@ func _init(p_type_id: String, health: float, p_battle, index := 0) -> void:
 		defense.x += float(battle.def.get("armor", 0.0))
 	set_base_defense(defense)
 	speed_px = type.speed * battle.cell
-	size = battle.cell * 0.62 * type.scale
+	size = battle.cell * SIZE_FACTOR * type.scale
 	max_shield = health * type.get("shield", 0.0)
 	shield = 0.0 if battle.order_active.has("outage") else max_shield
 	var delay: float = battle.rng.randf_range(0.5, 1.0) if battle.audit_week else randf_range(0.5, 1.0)

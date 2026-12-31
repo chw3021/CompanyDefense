@@ -706,13 +706,14 @@ func _draw_enemy_hud(e: Enemy) -> void:
 		for i in 3:
 			var a := t + i * TAU / 3
 			_disc(p + Vector2(cos(a) * s * 0.35, -s * 0.55 + sin(a) * s * 0.1), s * 0.07, UI.GOLD)
+	var ring_center := e.pos if e.anchored else p
 	if e.type_id == "boss_chairman":
 		for i in 3:
 			var start := -PI / 2.0 + i * TAU / 3.0
-			ci.draw_arc(p, s * 0.62, start + 0.06, start + TAU / 3.0 - 0.06, 16,
+			ci.draw_arc(ring_center, s * Enemy.BOSS_RING_FACTOR, start + 0.06, start + TAU / 3.0 - 0.06, 16,
 					CHAIR_COLORS[i] if i + 1 == e.phase else Color(UI.OUTLINE, 0.45), 4, true)
 	elif e.is_boss():
-		ci.draw_arc(p, s * 0.62, 0, TAU, 40, Color(UI.DANGER, 0.7), 3, true)
+		ci.draw_arc(ring_center, s * Enemy.BOSS_RING_FACTOR, 0, TAU, 40, Color(UI.DANGER, 0.7), 3, true)
 	# 체력바
 	var bar_w := maxf(s * 0.9, battle.cell * 0.5)
 	var bar := Rect2(clampf(p.x - bar_w / 2, 2, map_size - bar_w - 2), maxf(3, p.y - h / 2 - 12), bar_w, 8)
@@ -765,7 +766,7 @@ func _draw_boss_preview() -> void:
 	if type_id == "":
 		return
 	var def: Dictionary = StageDefs.ENEMIES[type_id]
-	var s := battle.cell * 0.62 * float(def.scale)
+	var s := battle.cell * Enemy.SIZE_FACTOR * float(def.scale)
 	var h := s * _enemy_tex.get_height() / _enemy_tex.get_width()
 	var p := battle.boss_room
 	var pulse := 0.45 + 0.08 * sin(Time.get_ticks_msec() / 420.0)
@@ -773,7 +774,7 @@ func _draw_boss_preview() -> void:
 	_ellipse(p + Vector2(0, s * 0.42), s * 0.45, 0.3, Color(0, 0, 0, 0.35))
 	# 검은 실루엣 + 빨간 외곽으로 '다음 보스' 힌트
 	_draw_enemy_body(type_id, r, Color(0, 0, 0, pulse))
-	ci.draw_arc(p, s * 0.58, 0, TAU, 36, Color(UI.DANGER, 0.35 + pulse * 0.4), 2.5, true)
+	ci.draw_arc(p, s * Enemy.BOSS_RING_FACTOR, 0, TAU, 36, Color(UI.DANGER, 0.35 + pulse * 0.4), 2.5, true)
 	_text(p + Vector2(0, h * 0.55), "다음 보스", int(battle.cell * 0.22), Color(1, 0.75, 0.75, 0.85))
 
 
@@ -1283,9 +1284,8 @@ func _on_projectile_hit(p: Dictionary) -> void:
 func _enemies_near(at: Vector2, radius: float, group := true) -> Array:
 	var targets := []
 	var seen := {}
-	var radius_sq := radius * radius
 	for e: Enemy in battle.enemies:
-		if e.dead or e.pos.distance_squared_to(at) > radius_sq:
+		if e.dead or not e.within_range(at, radius):
 			continue
 		if crowded and group and not e.is_boss():
 			var tile := battle.cell_at(e.pos)

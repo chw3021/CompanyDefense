@@ -925,6 +925,16 @@ func clear_desk_prefs() -> void:
 	message.emit("배치 슬롯 %d 저장을 지웠습니다" % slot, UI.MUTED)
 
 
+func boss_ring_radius() -> float:
+	for e: Enemy in enemies:
+		if e.anchored and not e.dead:
+			return e.size * Enemy.BOSS_RING_FACTOR
+	var id := preview_boss_type()
+	if id == "":
+		return 0.0
+	return cell * Enemy.SIZE_FACTOR * float(StageDefs.ENEMIES[id].scale) * Enemy.BOSS_RING_FACTOR
+
+
 func boss_reach_count() -> int:
 	var count := 0
 	for t: Tower in towers:

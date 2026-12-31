@@ -96,7 +96,7 @@ func run(driver) -> void:
 	var stage = get_tree().current_scene
 	var b: Battle = stage.battle
 	b.set_process(false)
-	var t := b._place("tower_dv2", Vector2i(0, 4))
+	var t := b._place("tower_dv2", Vector2i(0, 2))
 	b._place("tower_sl3", Vector2i(3, 3))
 	b._place("tower_hr4", Vector2i(5, 2))
 	b._place("tower_dv5_1", Vector2i(6, 5))

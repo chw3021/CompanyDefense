@@ -84,7 +84,8 @@ func can_merge_with(other: Tower) -> bool:
 
 ## 보스가 회의실 중앙에 있을 때의 기본 공격 사거리. 공격 대상 판정과 같은 거리식을 쓴다.
 func reaches_boss_from(desk: Vector2i) -> bool:
-	return battle.has_boss_room and battle.cell_center(desk).distance_squared_to(battle.boss_room) <= range_px * range_px
+	return battle.has_boss_room and Enemy.reaches_ring(
+			battle.cell_center(desk).distance_squared_to(battle.boss_room), range_px, battle.boss_ring_radius())
 
 
 ## 모든 직원 책상 이동/자리 교체 가능 (쿨만 등급별로 다름)
@@ -157,7 +158,12 @@ func _find_target() -> Enemy:
 	var share := battle.order_active.has("delegate")
 	for enemy: Enemy in battle.enemies:
 		var distance_sq := enemy.pos.distance_squared_to(c)
-		if distance_sq > radius_sq or not battle.can_target(enemy):
+		if enemy.anchored:
+			if not Enemy.reaches_ring(distance_sq, range_px, enemy.size * Enemy.BOSS_RING_FACTOR):
+				continue
+		elif distance_sq > radius_sq:
+			continue
+		if not battle.can_target(enemy):
 			continue
 		if share and best != null and not best.is_boss() and enemy.is_boss():
 			continue
@@ -180,7 +186,7 @@ func _find_target() -> Enemy:
 
 
 func _in_range(enemy: Enemy) -> bool:
-	return enemy != null and battle.can_target(enemy) and enemy.pos.distance_squared_to(center()) <= range_px * range_px
+	return enemy != null and battle.can_target(enemy) and enemy.within_range(center(), range_px)
 
 
 func stun(duration: float) -> void:

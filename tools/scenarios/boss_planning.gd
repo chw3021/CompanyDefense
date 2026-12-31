@@ -33,14 +33,14 @@ func run(dev) -> void:
 	var b: Battle = stage.battle
 	var view: BattleView = stage.view
 	b.set_process(false)
-	var outer := Vector2i(0, 4)
-	var corner := Vector2i(2, 2)
+	var outer := Vector2i(0, 2)
+	var edge := Vector2i(0, 4)
 	var inner := Vector2i(3, 3)
 	var src := b._place("tower_dv1", outer)
-	var sales := b._place("tower_sl1", corner)
+	var sales := b._place("tower_sl1", edge)
 	var twin := b._place(src.id, inner)
-	assert(not src.reaches_boss_from(outer) and src.reaches_boss_from(corner))
-	assert(not sales.reaches_boss_from(corner) and sales.reaches_boss_from(inner))
+	assert(not src.reaches_boss_from(outer) and src.reaches_boss_from(edge))
+	assert(not sales.reaches_boss_from(edge) and sales.reaches_boss_from(inner))
 	assert(b.boss_reach_count() == 1)
 	b._begin_rest("보스 등장 전 정비")
 	await dev.frames(3)
@@ -58,7 +58,7 @@ func run(dev) -> void:
 	if DisplayServer.get_name() != "headless":
 		await dev.shot("boss_reach")
 	_mouse(view, sales.center(), false)
-	assert(src.cell == corner and sales.cell == outer and b.boss_reach_count() == 2)
+	assert(src.cell == edge and sales.cell == outer and b.boss_reach_count() == 2)
 	assert(view.boss_move_preview() == -1 and "이동 후" not in stage._setup_label.text)
 	assert(b.boss_reach_delta(sales, inner, twin) == 0)  # 교환 상대가 사거리 밖으로 간다.
 
@@ -111,5 +111,36 @@ func run(dev) -> void:
 	assert(b.selected.reaches_boss_from(outer))  # 신화 개발팀은 사거리 5칸.
 	stage._card_widgets.lock_btn.pressed.emit()
 	assert(not b.selected.locked and not stage._card_widgets.sell.disabled)
+	assert(_check_boss_range(b.cell))
+	Audio.stop_bgm()
+	await dev.wait(0.6)
 	dev.say("boss_planning PASS")
 	dev.finish()
+
+
+func _check_boss_range(cell_size: float) -> bool:
+	var b := Battle.new()
+	b.setup(4, cell_size)
+	b.wave_index = 4
+	var t := b._place("tower_dv1", Vector2i(0, 4))
+	var distance := t.center().distance_to(b.boss_room)
+	assert(distance > t.range_px and t.reaches_boss_from(t.cell))
+	var radius := b.boss_ring_radius()
+	b._spawn_enemy([b.preview_boss_type(), 100000.0, 4])
+	var boss: Enemy = b.enemies[0]
+	assert(boss.anchored and is_equal_approx(radius, b.boss_ring_radius()))
+	t.range_px = distance - radius - 0.1
+	assert(not t.reaches_boss_from(t.cell) and t._find_target() == null)
+	assert(not t._in_range(boss) and t.skill._in_range(t, t.range_px).is_empty())
+	t.range_px = distance - radius
+	assert(t.reaches_boss_from(t.cell) and t._find_target() == boss)
+	assert(t._in_range(boss) and boss in t.skill._in_range(t, t.range_px))
+	t.target = boss
+	var hp := boss.hp
+	t._resolve_attack()
+	b._update_projectiles(1.0)
+	assert(boss.hp < hp)
+	boss.anchored = false
+	assert(not t._in_range(boss))
+	b.free()
+	return true

@@ -50,7 +50,7 @@ func use(tower: Tower) -> void:
 
 func _in_range(tower: Tower, radius: float) -> Array:
 	var c := tower.center()
-	return battle.enemies.filter(func(e: Enemy): return battle.can_target(e) and e.pos.distance_to(c) <= radius)
+	return battle.enemies.filter(func(e: Enemy): return battle.can_target(e) and e.within_range(c, radius))
 
 
 func _alive() -> Array:
